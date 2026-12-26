@@ -1,0 +1,357 @@
+//! Descriptions of the engine types for UniFFI. They repeat the definitions of other crates, and
+//! the compiler checks that both agree. The other crates stay free of UniFFI.
+
+use astro_core::*;
+use geo_time::*;
+use storage::*;
+
+type Cusps = [f64; 12];
+uniffi::custom_type!(Cusps, Vec<f64>, {
+    remote,
+    lower: |v| v.to_vec(),
+    try_lift: |v| v.try_into().map_err(|_| uniffi::deps::anyhow::anyhow!("12 cusps expected")),
+});
+
+type OrbRow = [f64; ORB_SLOTS];
+uniffi::custom_type!(OrbRow, Vec<f64>, {
+    remote,
+    lower: |v| v.to_vec(),
+    try_lift: |v| v.try_into().map_err(|_| uniffi::deps::anyhow::anyhow!("16 orbs expected")),
+});
+
+#[uniffi::remote(Enum)]
+pub enum Body {
+    Sun,
+    Moon,
+    Mercury,
+    Venus,
+    Mars,
+    Jupiter,
+    Saturn,
+    Uranus,
+    Neptune,
+    Pluto,
+    NorthNode,
+    SouthNode,
+    Lilith,
+    Fortune,
+}
+
+#[uniffi::remote(Enum)]
+pub enum HouseSystem {
+    Placidus,
+    Koch,
+    Porphyry,
+    Regiomontanus,
+    Campanus,
+    Equal,
+    WholeSign,
+    Alcabitius,
+    Topocentric,
+    Morinus,
+    Meridian,
+    Horizontal,
+}
+
+#[uniffi::remote(Enum)]
+pub enum NodeKind {
+    True,
+    Mean,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LilithKind {
+    Mean,
+    Osculating,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Zodiac {
+    Tropical,
+    Sidereal(i32),
+}
+
+#[uniffi::remote(Enum)]
+pub enum OrbRule {
+    HalfSum,
+    Larger,
+    Smaller,
+}
+
+#[uniffi::remote(Record)]
+pub struct AspectOrbs {
+    pub angle: f64,
+    pub applying: OrbRow,
+    pub separating: OrbRow,
+}
+
+#[uniffi::remote(Record)]
+pub struct OrbScheme {
+    pub name: String,
+    pub rule: OrbRule,
+    pub aspects: Vec<AspectOrbs>,
+}
+
+#[uniffi::remote(Record)]
+pub struct Settings {
+    pub topocentric: bool,
+    pub true_positions: bool,
+    pub house_system: HouseSystem,
+    pub node: NodeKind,
+    pub lilith: LilithKind,
+    pub zodiac: Zodiac,
+    pub orbs: OrbScheme,
+    pub major_aspects_within_signs: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct ChartInput {
+    pub jd_ut: f64,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct Position {
+    pub body: Body,
+    pub longitude: f64,
+    pub latitude: f64,
+    pub speed: f64,
+    pub house: u8,
+    pub antiscion: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct Houses {
+    pub requested: HouseSystem,
+    pub used: HouseSystem,
+    pub cusps: Cusps,
+    pub ascendant: f64,
+    pub midheaven: f64,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Motion {
+    Applying,
+    Separating,
+}
+
+#[uniffi::remote(Enum)]
+pub enum PairMember {
+    Body(Body),
+    Cusp(u8),
+}
+
+#[uniffi::remote(Record)]
+pub struct Aspect {
+    pub first: PairMember,
+    pub second: PairMember,
+    pub angle: f64,
+    pub orb: f64,
+    pub motion: Motion,
+    pub exact: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Dignity {
+    Domicile,
+    Exaltation,
+    Triplicity,
+    Term,
+    Face,
+    Detriment,
+    Fall,
+}
+
+#[uniffi::remote(Record)]
+pub struct Dignities {
+    pub body: Body,
+    pub held: Vec<Dignity>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum PartKind {
+    Fortune,
+    Marriage,
+    Divorce,
+    Dismissal,
+    Surgery,
+    Vocation,
+    Fame,
+}
+
+#[uniffi::remote(Record)]
+pub struct Part {
+    pub kind: PartKind,
+    pub longitude: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct FixedStar {
+    pub name: String,
+    pub longitude: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct Chart {
+    pub input: ChartInput,
+    pub settings: Settings,
+    pub positions: Vec<Position>,
+    pub houses: Houses,
+    pub is_day: bool,
+    pub aspects: Vec<Aspect>,
+    pub dignities: Vec<Dignities>,
+    pub parts: Vec<Part>,
+    pub stars: Vec<FixedStar>,
+    pub delta_t_seconds: f64,
+    pub ephemeris_version: String,
+}
+
+#[uniffi::remote(Record)]
+pub struct Civil {
+    pub year: i16,
+    pub month: i8,
+    pub day: i8,
+    pub hour: i8,
+    pub minute: i8,
+    pub second: i8,
+}
+
+#[uniffi::remote(Record)]
+pub struct Moment {
+    pub jd_ut: f64,
+    pub offset_seconds: i32,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LocalResolution {
+    Unique(Moment),
+    Repeated {
+        first: Moment,
+        second: Moment,
+    },
+    Skipped {
+        offset_before: i32,
+        offset_after: i32,
+    },
+}
+
+#[uniffi::remote(Record)]
+pub struct City {
+    pub id: i64,
+    pub name: String,
+    pub latin: String,
+    pub region: String,
+    pub country: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub population: i64,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Sex {
+    Male,
+    Female,
+    Unspecified,
+}
+
+#[uniffi::remote(Enum)]
+pub enum TimeStatus {
+    Verified,
+    Confirmed,
+    Unverified,
+    OffsetLost,
+    NeedsReview,
+    Conflict,
+    Missing,
+}
+
+#[uniffi::remote(Enum)]
+pub enum VersionState {
+    Accepted,
+    Pending,
+    Rejected,
+}
+
+#[uniffi::remote(Record)]
+pub struct Collection {
+    pub id: i64,
+    pub name: String,
+    pub count: u32,
+}
+
+#[uniffi::remote(Record)]
+pub struct Place {
+    pub name: String,
+    pub latitude: f64,
+    pub longitude: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct TimeChoice {
+    pub local: Civil,
+    pub zone: Option<String>,
+    pub offset_seconds: i32,
+}
+
+#[uniffi::remote(Record)]
+pub struct Client {
+    pub id: i64,
+    pub collection_id: i64,
+    pub parent_id: Option<i64>,
+    pub is_folder: bool,
+    pub name: String,
+    pub sex: Sex,
+    pub comment: String,
+    pub local: Option<Civil>,
+    pub zone: Option<String>,
+    pub offset_seconds: Option<i32>,
+    pub jd_ut: Option<f64>,
+    pub time_status: TimeStatus,
+    pub place: Option<Place>,
+    pub settings: Settings,
+    pub tzdb_version: String,
+    pub engine_version: String,
+    pub ephemeris_version: String,
+    pub from_sotis: bool,
+    pub pending: u32,
+}
+
+#[uniffi::remote(Record)]
+pub struct ClientDraft {
+    pub name: String,
+    pub sex: Sex,
+    pub comment: String,
+    pub time: TimeChoice,
+    pub place: Place,
+    pub settings: Settings,
+}
+
+#[uniffi::remote(Record)]
+pub struct SourceTime {
+    pub jd_ut: f64,
+    pub source_offset_seconds: i32,
+    pub source_local: Civil,
+    pub zone: Option<String>,
+    pub proposed_offset_seconds: i32,
+    pub proposed_local: Civil,
+}
+
+#[uniffi::remote(Record)]
+pub struct SourceVersion {
+    pub id: i64,
+    pub file: String,
+    pub state: VersionState,
+    pub name: String,
+    pub comment: String,
+    pub place: Option<Place>,
+    pub time: Option<SourceTime>,
+}
+
+#[uniffi::remote(Record)]
+pub struct ImportReport {
+    pub added: u32,
+    pub unchanged: u32,
+    pub changed: u32,
+    pub deleted_here: u32,
+}

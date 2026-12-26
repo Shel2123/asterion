@@ -686,6 +686,9 @@ name = "sotis-ffi"
 version = "0.1.0"
 dependencies = [
  "astro-core",
+ "geo-time",
+ "storage",
+ "tempfile",
  "thiserror",
  "uniffi",
 ]

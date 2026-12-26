@@ -107,3 +107,8 @@ UPDATE source_version SET state = sqlc.arg(state) WHERE id = sqlc.arg(id);
 
 -- name: RejectVersions :exec
 UPDATE source_version SET state = 'rejected' WHERE client_id = ?;
+
+-- name: ListRecentPlaces :many
+SELECT place, latitude, longitude FROM client
+WHERE deleted = 0 AND user_edited = 1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+ORDER BY id DESC;

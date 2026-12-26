@@ -1,46 +1,368 @@
-//! Bridge from the engine to Swift. Only conversions live here.
+//! The single entry to the engine for any interface. Only conversions and wiring live here.
+
+mod types;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use astro_core::{Body, ChartInput, Ephemeris, Settings};
+use astro_core::{Chart, ChartInput, Ephemeris, EphemerisError, Settings};
+use geo_time::{Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, Zones};
+use storage::{
+    Client, ClientDraft, Collection, ImportReport, Place, SourceVersion, Store, StoreError,
+};
 
 uniffi::setup_scaffolding!();
 
+/// Errors by what the user can do about them. `detail` is for the log, the texts for people
+/// belong to the interface.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
-#[uniffi(flat_error)]
 pub enum EngineError {
-    #[error("{0}")]
-    Calculation(#[from] astro_core::EphemerisError),
+    #[error("calculation: {detail}")]
+    Calculation { detail: String },
+    #[error("bundled data: {detail}")]
+    Data { detail: String },
+    #[error("the date or time does not exist")]
+    BadTime,
+    #[error("dates before 1583 are not supported")]
+    TooEarly,
+    #[error("the UTC offset is out of range")]
+    BadOffset,
+    #[error("the place is out of range")]
+    BadPlace,
+    #[error("the time must be confirmed first")]
+    TimeNotConfirmed,
+    #[error("record not found")]
+    NotFound,
+    #[error("the record cannot be moved into itself")]
+    BadParent,
+    #[error("this is not a Sotis database")]
+    NotSotis,
+    #[error("Sotis record {record}: unexpected value in the column {column}")]
+    BadSource { record: String, column: String },
+    #[error("this is not a backup of this program, or the file is damaged")]
+    BadBackup,
+    #[error("the database was made by a newer version of the program")]
+    TooNew,
+    #[error("storage: {detail}")]
+    Storage { detail: String },
 }
+
+impl From<EphemerisError> for EngineError {
+    fn from(e: EphemerisError) -> Self {
+        match e {
+            EphemerisError::MissingFile(_) | EphemerisError::BadPath(_) => Self::Data {
+                detail: e.to_string(),
+            },
+            _ => Self::Calculation {
+                detail: e.to_string(),
+            },
+        }
+    }
+}
+
+impl From<CityError> for EngineError {
+    fn from(e: CityError) -> Self {
+        Self::Data {
+            detail: e.to_string(),
+        }
+    }
+}
+
+impl From<TimeError> for EngineError {
+    fn from(e: TimeError) -> Self {
+        match e {
+            TimeError::BadDate => Self::BadTime,
+            TimeError::TooEarly => Self::TooEarly,
+            TimeError::BadOffset => Self::BadOffset,
+            TimeError::UnknownZone(_) => Self::Data {
+                detail: e.to_string(),
+            },
+        }
+    }
+}
+
+impl From<StoreError> for EngineError {
+    fn from(e: StoreError) -> Self {
+        match e {
+            StoreError::Time(e) => e.into(),
+            StoreError::NotFound => Self::NotFound,
+            StoreError::BadSource { record, column, .. } => Self::BadSource {
+                record,
+                column: column.to_owned(),
+            },
+            StoreError::NotSotis => Self::NotSotis,
+            StoreError::BadBackup => Self::BadBackup,
+            StoreError::TooNew => Self::TooNew,
+            StoreError::BadPlace => Self::BadPlace,
+            StoreError::BadParent => Self::BadParent,
+            StoreError::Database(_) | StoreError::Settings(_) | StoreError::Io(_) => {
+                Self::Storage {
+                    detail: e.to_string(),
+                }
+            }
+        }
+    }
+}
+
+type Result<T> = std::result::Result<T, EngineError>;
 
 #[derive(uniffi::Object)]
 pub struct Engine {
     ephemeris: Ephemeris,
+    cities: Cities,
+    zones: Zones,
+    store: Mutex<Store>,
+}
+
+impl Engine {
+    fn store(&self) -> MutexGuard<'_, Store> {
+        // Every write is a transaction, so a panic cannot leave the store half-changed.
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 #[uniffi::export]
 impl Engine {
+    /// `data_dir` holds the read-only data of the program, `database` is the user's file.
     #[uniffi::constructor]
-    pub fn new(ephemeris_dir: String) -> Result<Arc<Self>, EngineError> {
+    pub fn new(data_dir: String, database: String) -> Result<Arc<Self>> {
+        let data = Path::new(&data_dir);
         Ok(Arc::new(Self {
-            ephemeris: Ephemeris::open(Path::new(&ephemeris_dir))?,
+            ephemeris: Ephemeris::open(&data.join("ephe"))?,
+            cities: Cities::open(&data.join("cities.sqlite"))?,
+            zones: Zones::default(),
+            store: Mutex::new(Store::open(Path::new(&database))?),
         }))
     }
 
-    /// Longitude of the Sun with the default settings.
-    pub fn sun_longitude(
-        &self,
-        jd_ut: f64,
-        latitude: f64,
-        longitude: f64,
-    ) -> Result<f64, EngineError> {
+    // Charts
+
+    /// The chart of a saved record. Uses only the saved moment, place and settings.
+    pub fn chart(&self, client_id: i64) -> Result<Chart> {
+        let client = self.store().client(client_id)?;
+        let (Some(jd_ut), Some(place), true) = (
+            client.jd_ut,
+            client.place,
+            client.time_status.allows_chart(),
+        ) else {
+            return Err(EngineError::TimeNotConfirmed);
+        };
         let input = ChartInput {
             jd_ut,
-            latitude,
-            longitude,
+            latitude: place.latitude,
+            longitude: place.longitude,
         };
-        let chart = astro_core::calculate(&self.ephemeris, input, &Settings::default())?;
-        Ok(chart.position(Body::Sun).map_or(f64::NAN, |p| p.longitude))
+        let chart = astro_core::calculate(&self.ephemeris, input, &client.settings)?;
+        if client.ephemeris_version != chart.ephemeris_version {
+            self.store()
+                .record_ephemeris(client_id, &chart.ephemeris_version)?;
+        }
+        Ok(chart)
+    }
+
+    pub fn default_settings(&self) -> Result<Settings> {
+        Ok(self.store().default_settings()?)
+    }
+
+    pub fn set_default_settings(&self, settings: Settings) -> Result<()> {
+        Ok(self.store().set_default_settings(&settings)?)
+    }
+
+    /// Settings of the program as installed.
+    pub fn factory_settings(&self) -> Settings {
+        Settings::default()
+    }
+
+    // Places and time
+
+    pub fn search_cities(&self, query: String, limit: u32) -> Result<Vec<City>> {
+        Ok(self.cities.search(&query, limit)?)
+    }
+
+    /// Places of the records edited last, without repeats.
+    pub fn recent_places(&self, limit: u32) -> Result<Vec<Place>> {
+        Ok(self.store().recent_places(limit)?)
+    }
+
+    pub fn zone_at(&self, latitude: f64, longitude: f64) -> Option<String> {
+        self.zones.at(latitude, longitude)
+    }
+
+    pub fn zone_names(&self) -> Vec<String> {
+        self.zones.names()
+    }
+
+    pub fn resolve_local(&self, zone: String, local: Civil) -> Result<LocalResolution> {
+        Ok(self.zones.resolve(&zone, local)?)
+    }
+
+    pub fn moment(&self, local: Civil, offset_seconds: i32) -> Result<Moment> {
+        Ok(geo_time::jd_of(local, offset_seconds)?)
+    }
+
+    /// The clock reading at an instant; a zero offset gives UTC.
+    pub fn civil(&self, moment: Moment) -> Result<Civil> {
+        Ok(geo_time::civil_at(moment)?)
+    }
+
+    // Records
+
+    pub fn collections(&self) -> Result<Vec<Collection>> {
+        Ok(self.store().collections()?)
+    }
+
+    pub fn add_collection(&self, name: String) -> Result<i64> {
+        Ok(self.store().add_collection(&name)?)
+    }
+
+    pub fn rename_collection(&self, id: i64, name: String) -> Result<()> {
+        Ok(self.store().rename_collection(id, &name)?)
+    }
+
+    pub fn clients(&self, collection_id: i64) -> Result<Vec<Client>> {
+        Ok(self.store().clients(collection_id)?)
+    }
+
+    pub fn client(&self, id: i64) -> Result<Client> {
+        Ok(self.store().client(id)?)
+    }
+
+    pub fn add_client(
+        &self,
+        collection_id: i64,
+        parent_id: Option<i64>,
+        draft: ClientDraft,
+    ) -> Result<i64> {
+        Ok(self.store().add_client(collection_id, parent_id, &draft)?)
+    }
+
+    pub fn add_folder(
+        &self,
+        collection_id: i64,
+        parent_id: Option<i64>,
+        name: String,
+    ) -> Result<i64> {
+        Ok(self.store().add_folder(collection_id, parent_id, &name)?)
+    }
+
+    pub fn update_client(&self, id: i64, draft: ClientDraft) -> Result<()> {
+        Ok(self.store().update_client(id, &draft)?)
+    }
+
+    pub fn rename(&self, id: i64, name: String) -> Result<()> {
+        Ok(self.store().rename(id, &name)?)
+    }
+
+    pub fn move_client(&self, id: i64, parent_id: Option<i64>) -> Result<()> {
+        Ok(self.store().move_client(id, parent_id)?)
+    }
+
+    pub fn delete_client(&self, id: i64) -> Result<()> {
+        Ok(self.store().delete_client(id)?)
+    }
+
+    // Import and review
+
+    pub fn import_sotis(&self, file: String) -> Result<ImportReport> {
+        Ok(self.store().import_sotis(Path::new(&file), &self.zones)?)
+    }
+
+    pub fn source_versions(&self, client_id: i64) -> Result<Vec<SourceVersion>> {
+        Ok(self.store().source_versions(client_id, &self.zones)?)
+    }
+
+    pub fn resolve_version(&self, version_id: i64, accept: bool) -> Result<()> {
+        Ok(self
+            .store()
+            .resolve_version(version_id, accept, &self.zones)?)
+    }
+
+    pub fn confirm_time(&self, client_id: i64, version_id: Option<i64>) -> Result<()> {
+        Ok(self
+            .store()
+            .confirm_time(client_id, version_id, &self.zones)?)
+    }
+
+    pub fn confirm_shown_time(&self, client_id: i64) -> Result<()> {
+        Ok(self.store().confirm_shown_time(client_id)?)
+    }
+
+    pub fn confirm_lost_offsets(&self, client_ids: Vec<i64>) -> Result<()> {
+        Ok(self
+            .store()
+            .confirm_lost_offsets(&client_ids, &self.zones)?)
+    }
+
+    // Backups
+
+    pub fn backup(&self, file: String) -> Result<()> {
+        Ok(self.store().backup_to(Path::new(&file))?)
+    }
+
+    pub fn restore(&self, file: String, safety_copy: String) -> Result<()> {
+        Ok(self
+            .store()
+            .restore_from(Path::new(&file), Path::new(&safety_copy))?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use storage::{Sex, TimeChoice};
+
+    #[test]
+    fn a_record_is_saved_reopened_and_drawn() {
+        let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("app.sqlite").to_string_lossy().into_owned();
+        let engine = Engine::new(data.into(), file.clone()).unwrap();
+
+        let city = engine.search_cities("москва".into(), 1).unwrap().remove(0);
+        let zone = engine.zone_at(city.latitude, city.longitude).unwrap();
+        let local = Civil {
+            year: 2026,
+            month: 12,
+            day: 25,
+            hour: 6,
+            minute: 54,
+            second: 28,
+        };
+        let LocalResolution::Unique(moment) = engine.resolve_local(zone.clone(), local).unwrap()
+        else {
+            panic!("Moscow has no clock changes in 2026");
+        };
+        let place = Place {
+            name: city.name,
+            latitude: city.latitude,
+            longitude: city.longitude,
+        };
+        let draft = ClientDraft {
+            name: "Тест".into(),
+            sex: Sex::Unspecified,
+            comment: String::new(),
+            time: TimeChoice {
+                local,
+                zone: Some(zone),
+                offset_seconds: moment.offset_seconds,
+            },
+            place: place.clone(),
+            settings: engine.default_settings().unwrap(),
+        };
+        let id = engine.add_client(1, None, draft).unwrap();
+        let chart = engine.chart(id).unwrap();
+        let saved = engine.client(id).unwrap();
+        assert_eq!(saved.ephemeris_version, chart.ephemeris_version);
+        assert_eq!(engine.recent_places(5).unwrap(), [place]);
+        drop(engine);
+
+        let engine = Engine::new(data.into(), file).unwrap();
+        assert_eq!(engine.client(id).unwrap(), saved);
+        assert_eq!(engine.chart(id).unwrap(), chart);
+        let folder = engine.add_folder(1, None, "Папка".into()).unwrap();
+        assert!(matches!(
+            engine.chart(folder),
+            Err(EngineError::TimeNotConfirmed)
+        ));
     }
 }

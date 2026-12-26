@@ -5265,3 +5265,63 @@ impl<'a> RejectVersionsBuilder<'a, (i64,)> {
         RejectVersions { client_id }
     }
 }
+pub struct ListRecentPlacesRow {
+    pub place: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+}
+impl ListRecentPlacesRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            place: row.get(0)?,
+            latitude: row.get(1)?,
+            longitude: row.get(2)?,
+        })
+    }
+}
+pub struct ListRecentPlaces;
+impl ListRecentPlaces {
+    pub const QUERY: &'static str = r"SELECT place, latitude, longitude FROM client
+WHERE deleted = 0 AND user_edited = 1 AND latitude IS NOT NULL AND longitude IS NOT NULL
+ORDER BY id DESC";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl ListRecentPlaces {
+    pub fn query_many(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<Vec<ListRecentPlacesRow>> {
+        self.prepare(client)?
+            .query_map(self.as_params(), ListRecentPlacesRow::from_row)?
+            .collect()
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        ()
+    }
+}
+impl ListRecentPlaces {
+    pub const fn builder() -> ListRecentPlacesBuilder<'static, ()> {
+        ListRecentPlacesBuilder {
+            fields: (),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct ListRecentPlacesBuilder<'a, Fields = ()> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ListRecentPlacesBuilder<'a, ()> {
+    pub fn build(self) -> ListRecentPlaces {
+        let () = self.fields;
+        ListRecentPlaces {}
+    }
+}

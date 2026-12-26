@@ -125,6 +125,25 @@ impl Store {
         read_client(&self.db, id)
     }
 
+    /// Places of the newest records entered or edited here, without repeats.
+    pub fn recent_places(&self, limit: u32) -> Result<Vec<Place>, StoreError> {
+        let mut places: Vec<Place> = Vec::new();
+        for r in q::ListRecentPlaces.query_many(&self.db)? {
+            let (Some(latitude), Some(longitude)) = (r.latitude, r.longitude) else {
+                continue;
+            };
+            let place = Place {
+                name: r.place,
+                latitude,
+                longitude,
+            };
+            if places.len() < limit as usize && !places.contains(&place) {
+                places.push(place);
+            }
+        }
+        Ok(places)
+    }
+
     pub fn add_client(
         &mut self,
         collection_id: i64,
