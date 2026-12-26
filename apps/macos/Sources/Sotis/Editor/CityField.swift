@@ -17,27 +17,19 @@ struct CityField: View {
                 chosen = form.placeName
                 recent = (try? engine.recentPlaces(limit: 5)) ?? []
             }
-        if isFocused, form.placeName.isEmpty {
-            ForEach(recent, id: \.self) { place in
-                Button {
-                    choose(place.name, place.latitude, place.longitude)
-                } label: {
-                    Label(place.name, systemImage: "clock.arrow.circlepath")
-                }
-                .buttonStyle(.link)
+        if isFocused, form.placeName.isEmpty, !recent.isEmpty {
+            ChoiceList(items: recent) { choose($0.name, $0.latitude, $0.longitude) } label: { place in
+                Label(place.name, systemImage: "clock.arrow.circlepath")
             }
         }
-        ForEach(cities, id: \.id) { city in
-            Button {
-                choose(city.name, city.latitude, city.longitude)
-            } label: {
+        if !cities.isEmpty {
+            ChoiceList(items: cities) { choose($0.name, $0.latitude, $0.longitude) } label: { city in
                 HStack {
                     Text(city.name)
                     Text([city.region, city.country].filter { !$0.isEmpty }.joined(separator: ", "))
                         .foregroundStyle(.secondary)
                 }
             }
-            .buttonStyle(.link)
         }
     }
 

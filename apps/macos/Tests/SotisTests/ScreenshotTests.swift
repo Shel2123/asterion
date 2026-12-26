@@ -35,6 +35,15 @@ struct ScreenshotTests {
         try await shoot(DetailsForm(tab: tab), CGSize(width: 520, height: 820), "details", in: folder)
         try await shoot(
             EditorView(model: model, target: .chart(tab)), CGSize(width: 640, height: 700), "editor", in: folder)
+        let form = try RecordForm(engine: model.engine, client: nil)
+        try await shoot(
+            Form { CityField(engine: model.engine, form: form) }.formStyle(.grouped)
+                .task {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    // The search runs only on a change, and the form is drawn twice.
+                    form.placeName = form.placeName == "москва" ? "Москва" : "москва"
+                },
+            CGSize(width: 600, height: 330), "cities", in: folder)
         try await shoot(
             CalculationForm(settings: .constant(client.settings)), CGSize(width: 640, height: 700), "settings",
             in: folder)
