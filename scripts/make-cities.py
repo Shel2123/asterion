@@ -23,9 +23,11 @@ for r in rows("alternateNamesV2.txt"):
     if gid not in wanted or lang not in ("ru", "en"): continue
     preferred, colloquial, historic = r[4] == "1", r[6] == "1", r[7] == "1"
     if gid in cities: search.setdefault(gid, set()).add(name)
-    if lang == "ru" and not colloquial and not historic:
-        # Preferred names first, then the lowest alternate name id, so the result is stable.
-        key = (not preferred, int(r[0]))
+    flagged = colloquial or historic
+    # GeoNames marks the usual name of a few cities (Мурманск) as both preferred and colloquial.
+    if lang == "ru" and (preferred or not flagged):
+        # Plain preferred names first, then the lowest alternate name id, so the result is stable.
+        key = (flagged, not preferred, int(r[0]))
         if gid not in ru or key < ru[gid][0]: ru[gid] = (key, name)
 name_of = lambda gid, other: ru[gid][1] if gid in ru else other
 

@@ -22,6 +22,7 @@ uniffi.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+rusqlite.workspace = true
 tempfile = "3"
 
 [lints]

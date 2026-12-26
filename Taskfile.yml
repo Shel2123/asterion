@@ -79,6 +79,22 @@ tasks:
     cmds:
       - open {{.APP}}
 
+  mac:shots:
+    desc: Draw every screen with fictional records into build/shots
+    deps: [bindings]
+    cmds:
+      - rm -rf build/shots && mkdir -p build/shots
+      - cargo run -q -p sotis-ffi --example demo -- build/shots
+      - cd apps/macos && SOTIS_DATA_DIR={{.ROOT_DIR}}/data SOTIS_SHOTS={{.ROOT_DIR}}/build/shots swift test --filter ScreenshotTests
+
+  mac:demo:
+    desc: Open the app with fictional records, apart from the real data
+    deps: [mac:build]
+    cmds:
+      - rm -rf build/demo && mkdir -p build/demo
+      - cargo run -q -p sotis-ffi --example demo -- build/demo
+      - SOTIS_HOME={{.ROOT_DIR}}/build/demo {{.APP}}/Contents/MacOS/Sotis
+
   lint:
     desc: Formatting and lints
     cmds:
