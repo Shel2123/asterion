@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use geo_time::Civil;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::types::{Type, ValueRef};
+use rusqlite::{Connection, OpenFlags, Row};
 
 use crate::StoreError;
 
@@ -65,38 +66,103 @@ pub fn read_database(file: &Path) -> Result<(Vec<SotisDatabase>, Vec<SotisRecord
     }
     // One transaction, so both reads see the same state even if Sotis is running.
     let read = db.unchecked_transaction()?;
-    let databases = read
-        .prepare("SELECT ids, coalesce(name,'') FROM baser ORDER BY rowid")?
-        .query_map([], |r| {
-            Ok(SotisDatabase {
-                ids: r.get(0)?,
-                name: r.get(1)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    let records = read
-        .prepare(
-            "SELECT base_ids, ids, coalesce(prnts,''), coalesce(name,''), sex, coalesce(comm,''),
-                    coalesce(city,''), jd, gmt, lat, lon
-             FROM base ORDER BY rowid",
-        )?
-        .query_map([], |r| {
-            Ok(SotisRecord {
-                database: r.get(0)?,
-                ids: r.get(1)?,
-                parent: r.get(2)?,
-                name: r.get(3)?,
-                sex: r.get(4)?,
-                comment: r.get(5)?,
-                place: r.get(6)?,
-                jd: r.get(7)?,
-                gmt: r.get(8)?,
-                latitude: r.get(9)?,
-                longitude: r.get(10)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
+    let mut statement = read.prepare("SELECT ids, name FROM baser ORDER BY rowid")?;
+    let mut rows = statement.query([])?;
+    let mut databases = Vec::new();
+    while let Some(r) = rows.next()? {
+        let ids = key(r, 0, "ids", "baser")?;
+        let name = Columns {
+            row: r,
+            record: &ids,
+        }
+        .text(1, "name")?;
+        databases.push(SotisDatabase { ids, name });
+    }
+    let mut statement = read.prepare(
+        "SELECT base_ids, ids, prnts, name, sex, comm, city, jd, gmt, lat, lon
+         FROM base ORDER BY rowid",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut records = Vec::new();
+    while let Some(r) = rows.next()? {
+        let ids = key(r, 1, "ids", "base")?;
+        let c = Columns {
+            row: r,
+            record: &ids,
+        };
+        records.push(SotisRecord {
+            database: key(r, 0, "base_ids", &ids)?,
+            parent: c.text(2, "prnts")?,
+            name: c.text(3, "name")?,
+            sex: c.integer(4, "sex")?,
+            comment: c.text(5, "comm")?,
+            place: c.text(6, "city")?,
+            jd: c.real(7, "jd")?,
+            gmt: c.real(8, "gmt")?,
+            latitude: c.real(9, "lat")?,
+            longitude: c.real(10, "lon")?,
+            ids: ids.clone(),
+        });
+    }
     Ok((databases, records))
+}
+
+/// Reads one row of a file made by another program. Its columns are not strict, so SQLite may
+/// return any type in any of them. Null and an empty text both mean "no value"; a whole number
+/// in a real column is a number; anything else stops the import instead of being guessed.
+struct Columns<'a> {
+    row: &'a Row<'a>,
+    record: &'a str,
+}
+
+impl Columns<'_> {
+    fn bad(&self, column: &'static str, found: Type) -> StoreError {
+        StoreError::BadSource {
+            record: self.record.to_owned(),
+            column,
+            found: found.to_string(),
+        }
+    }
+
+    fn text(&self, index: usize, column: &'static str) -> Result<String, StoreError> {
+        match self.row.get_ref(index)? {
+            ValueRef::Null => Ok(String::new()),
+            ValueRef::Text(t) => Ok(String::from_utf8_lossy(t).into_owned()),
+            // A name made only of digits.
+            ValueRef::Integer(n) => Ok(n.to_string()),
+            other => Err(self.bad(column, other.data_type())),
+        }
+    }
+
+    fn real(&self, index: usize, column: &'static str) -> Result<Option<f64>, StoreError> {
+        match self.row.get_ref(index)? {
+            ValueRef::Null | ValueRef::Text(b"") => Ok(None),
+            ValueRef::Real(x) if x.is_finite() => Ok(Some(x)),
+            ValueRef::Integer(n) => Ok(Some(n as f64)),
+            other => Err(self.bad(column, other.data_type())),
+        }
+    }
+
+    fn integer(&self, index: usize, column: &'static str) -> Result<Option<i64>, StoreError> {
+        match self.row.get_ref(index)? {
+            ValueRef::Null | ValueRef::Text(b"") => Ok(None),
+            ValueRef::Integer(n) => Ok(Some(n)),
+            other => Err(self.bad(column, other.data_type())),
+        }
+    }
+}
+
+/// An identifier must be a text that is not empty: records are recognised by it.
+fn key(
+    row: &Row<'_>,
+    index: usize,
+    column: &'static str,
+    record: &str,
+) -> Result<String, StoreError> {
+    match row.get_ref(index)? {
+        ValueRef::Text(t) if !t.is_empty() => Ok(String::from_utf8_lossy(t).into_owned()),
+        other => Err(Columns { row, record }.bad(column, other.data_type())),
+    }
 }
 
 /// Moments saved outside the database: `.smh` charts and the text list `Example.txt`.

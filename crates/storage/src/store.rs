@@ -2,11 +2,12 @@ use std::path::Path;
 
 use astro_core::Settings;
 use geo_time::{Civil, Moment, Zones, civil_at, jd_of, tzdb_version};
-use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 
+use crate::queries::{self as q, GetClientRow, GetVersionRow};
 use crate::sotis::SotisRecord;
 use crate::{
-    Client, ClientDraft, ClientId, Collection, Place, SourceTime, SourceVersion, StoreError,
+    Client, ClientDraft, ClientId, Collection, Place, Sex, SourceTime, SourceVersion, StoreError,
     TimeChoice, TimeStatus, VersionState,
 };
 
@@ -43,7 +44,10 @@ impl Store {
             tx.execute_batch(include_str!("schema.sql"))?;
             tx.pragma_update(None, "application_id", APPLICATION_ID)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            tx.execute("INSERT INTO collection(name) VALUES ('Мои клиенты')", [])?;
+            q::AddCollection::builder()
+                .name("Мои клиенты")
+                .build()
+                .execute(&tx)?;
             tx.commit()?;
         }
         Ok(Self { db })
@@ -61,53 +65,58 @@ impl Store {
     }
 
     pub fn set_default_settings(&mut self, settings: &Settings) -> Result<(), StoreError> {
-        self.db.execute(
-            "INSERT INTO app_setting VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![DEFAULT_SETTINGS, serde_json::to_string(settings)?],
-        )?;
+        let value = serde_json::to_string(settings)?;
+        q::SetSetting::builder()
+            .key(DEFAULT_SETTINGS)
+            .value(&value)
+            .build()
+            .execute(&self.db)?;
         Ok(())
     }
 
     pub fn collections(&self) -> Result<Vec<Collection>, StoreError> {
-        let mut statement = self.db.prepare(
-            "SELECT id, name, (SELECT count(*) FROM client
-                WHERE collection_id = collection.id AND NOT deleted AND NOT is_folder)
-             FROM collection ORDER BY id",
-        )?;
-        let rows = statement.query_map([], |r| {
-            Ok(Collection {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                count: r.get(2)?,
+        let rows = q::ListCollections.query_many(&self.db)?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Collection {
+                id: r.id,
+                name: r.name,
+                count: r.client_count as u32,
             })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+            .collect())
     }
 
     pub fn add_collection(&mut self, name: &str) -> Result<i64, StoreError> {
-        self.db
-            .execute("INSERT INTO collection(name) VALUES (?1)", [name.trim()])?;
+        q::AddCollection::builder()
+            .name(name.trim())
+            .build()
+            .execute(&self.db)?;
         Ok(self.db.last_insert_rowid())
     }
 
     pub fn rename_collection(&mut self, id: i64, name: &str) -> Result<(), StoreError> {
-        one(self.db.execute(
-            "UPDATE collection SET name=?2 WHERE id=?1",
-            params![id, name.trim()],
-        )?)
+        one(q::RenameCollection::builder()
+            .name(name.trim())
+            .id(id)
+            .build()
+            .execute(&self.db)?)
     }
 
     /// Records and folders of a collection, by name.
     pub fn clients(&self, collection_id: i64) -> Result<Vec<Client>, StoreError> {
-        let mut statement = self.db.prepare(&format!(
-            "{SELECT_CLIENT} WHERE c.collection_id = ?1 AND NOT c.deleted"
-        ))?;
-        let rows = statement.query_map([collection_id], client_row)?;
-        let mut clients: Vec<Client> = rows
-            .map(|r| r?.into_client())
-            .collect::<Result<_, StoreError>>()?;
-        // SQLite compares only ASCII without case.
+        let query = q::ListClients::builder()
+            .collection_id(collection_id)
+            .build();
+        // Both queries select every column of one table, so they share a row type.
+        let rows = query
+            .prepare(&self.db)?
+            .query_map(query.as_params(), GetClientRow::from_row)?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut clients = rows
+            .into_iter()
+            .map(|r| into_client(&self.db, r))
+            .collect::<Result<Vec<_>, _>>()?;
+        // SQLite ignores case only for ASCII, so names are sorted here.
         clients.sort_by_cached_key(|c| (c.name.to_lowercase(), c.id));
         Ok(clients)
     }
@@ -123,33 +132,26 @@ impl Store {
         draft: &ClientDraft,
     ) -> Result<ClientId, StoreError> {
         let jd = check_draft(draft)?;
+        let settings = serde_json::to_string(&draft.settings)?;
         let tx = self.write()?;
         check_parent(&tx, collection_id, parent_id, None)?;
-        tx.execute(
-            "INSERT INTO client(collection_id, parent_id, name, sex, comment, local_time, zone,
-                offset_seconds, jd_ut, time_status, place, latitude, longitude, settings,
-                tzdb_version, engine_version, user_edited)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,1)",
-            params![
-                collection_id,
-                parent_id,
-                draft.name.trim(),
-                draft.sex,
-                draft.comment,
-                civil_text(draft.time.local),
-                draft.time.zone,
-                draft.time.offset_seconds,
-                jd,
-                TimeStatus::Confirmed,
-                draft.place.name,
-                draft.place.latitude,
-                draft.place.longitude,
-                serde_json::to_string(&draft.settings)?,
-                tzdb_version(),
-                ENGINE_VERSION,
-            ],
-        )?;
+        q::AddClient::builder()
+            .collection_id(collection_id)
+            .parent_id(parent_id)
+            .is_folder(false)
+            .name(draft.name.trim())
+            .sex(draft.sex)
+            .comment(&draft.comment)
+            .settings(&settings)
+            .tzdb_version(&tzdb_version())
+            .engine_version(ENGINE_VERSION)
+            .source_db(None)
+            .source_record(None)
+            .user_edited(true)
+            .build()
+            .execute(&tx)?;
         let id = tx.last_insert_rowid();
+        Working::from_draft(draft, jd, TimeStatus::Confirmed, tzdb_version()).save(&tx, id)?;
         tx.commit()?;
         Ok(id)
     }
@@ -163,20 +165,21 @@ impl Store {
         let settings = serde_json::to_string(&self.default_settings()?)?;
         let tx = self.write()?;
         check_parent(&tx, collection_id, parent_id, None)?;
-        tx.execute(
-            "INSERT INTO client(collection_id, parent_id, is_folder, name, time_status, settings,
-                tzdb_version, engine_version, user_edited)
-             VALUES (?1,?2,1,?3,?4,?5,?6,?7,1)",
-            params![
-                collection_id,
-                parent_id,
-                name.trim(),
-                TimeStatus::Missing,
-                settings,
-                tzdb_version(),
-                ENGINE_VERSION
-            ],
-        )?;
+        q::AddClient::builder()
+            .collection_id(collection_id)
+            .parent_id(parent_id)
+            .is_folder(true)
+            .name(name.trim())
+            .sex(Sex::Unspecified)
+            .comment("")
+            .settings(&settings)
+            .tzdb_version(&tzdb_version())
+            .engine_version(ENGINE_VERSION)
+            .source_db(None)
+            .source_record(None)
+            .user_edited(true)
+            .build()
+            .execute(&tx)?;
         let id = tx.last_insert_rowid();
         tx.commit()?;
         Ok(id)
@@ -185,60 +188,40 @@ impl Store {
     /// Saves an edit. The time counts as confirmed only when the user changed it or it already
     /// was; editing a name does not confirm anything.
     pub fn update_client(&mut self, id: ClientId, draft: &ClientDraft) -> Result<(), StoreError> {
+        let entered = check_draft(draft)?;
+        let settings = serde_json::to_string(&draft.settings)?;
         let tx = self.write()?;
         let old = read_client(&tx, id)?;
         let same_time = old.local == Some(draft.time.local)
             && old.zone == draft.time.zone
             && old.offset_seconds == Some(draft.time.offset_seconds);
-        let jd = check_draft(draft)?;
-        // An imported moment may hold fractions of a second that the form does not show.
-        let jd = if same_time {
-            old.jd_ut.unwrap_or(jd)
+        let moment = if same_time {
+            // An imported moment may hold fractions of a second that the form does not show.
+            let jd = old.jd_ut.unwrap_or(entered);
+            Working::from_draft(draft, jd, old.time_status, old.tzdb_version)
         } else {
-            jd
+            Working::from_draft(draft, entered, TimeStatus::Confirmed, tzdb_version())
         };
-        let status = if same_time {
-            old.time_status
-        } else {
-            TimeStatus::Confirmed
-        };
-        let tzdb = if same_time {
-            old.tzdb_version
-        } else {
-            tzdb_version()
-        };
-        tx.execute(
-            "UPDATE client SET is_folder=0, name=?2, sex=?3, comment=?4, local_time=?5, zone=?6,
-                offset_seconds=?7, jd_ut=?8, time_status=?9, place=?10, latitude=?11, longitude=?12,
-                settings=?13, tzdb_version=?14, engine_version=?15, user_edited=1
-             WHERE id=?1",
-            params![
-                id,
-                draft.name.trim(),
-                draft.sex,
-                draft.comment,
-                civil_text(draft.time.local),
-                draft.time.zone,
-                draft.time.offset_seconds,
-                jd,
-                status,
-                draft.place.name,
-                draft.place.latitude,
-                draft.place.longitude,
-                serde_json::to_string(&draft.settings)?,
-                tzdb,
-                ENGINE_VERSION,
-            ],
-        )?;
+        q::UpdateText::builder()
+            .name(draft.name.trim())
+            .sex(draft.sex)
+            .comment(&draft.comment)
+            .settings(&settings)
+            .engine_version(ENGINE_VERSION)
+            .id(id)
+            .build()
+            .execute(&tx)?;
+        moment.save(&tx, id)?;
         tx.commit()?;
         Ok(())
     }
 
     pub fn rename(&mut self, id: ClientId, name: &str) -> Result<(), StoreError> {
-        one(self.db.execute(
-            "UPDATE client SET name=?2, user_edited=1 WHERE id=?1 AND NOT deleted",
-            params![id, name.trim()],
-        )?)
+        one(q::RenameClient::builder()
+            .name(name.trim())
+            .id(id)
+            .build()
+            .execute(&self.db)?)
     }
 
     pub fn move_client(
@@ -249,10 +232,12 @@ impl Store {
         let tx = self.write()?;
         let client = read_client(&tx, id)?;
         check_parent(&tx, client.collection_id, parent_id, Some(id))?;
-        tx.execute(
-            "UPDATE client SET parent_id=?2, user_edited=1 WHERE id=?1",
-            params![id, parent_id],
-        )?;
+        q::SetParent::builder()
+            .parent_id(parent_id)
+            .id(id)
+            .build()
+            .execute(&tx)?;
+        q::MarkEdited::builder().id(id).build().execute(&tx)?;
         tx.commit()?;
         Ok(())
     }
@@ -262,27 +247,25 @@ impl Store {
     pub fn delete_client(&mut self, id: ClientId) -> Result<(), StoreError> {
         let tx = self.write()?;
         let client = read_client(&tx, id)?;
-        tx.execute(
-            "UPDATE client SET parent_id=?2 WHERE parent_id=?1",
-            params![id, client.parent_id],
-        )?;
-        tx.execute(
-            "UPDATE client SET deleted=1 WHERE id=?1 AND source_db IS NOT NULL",
-            [id],
-        )?;
-        tx.execute("DELETE FROM client WHERE id=?1 AND source_db IS NULL", [id])?;
+        q::MoveChildren::builder()
+            .new_parent(client.parent_id)
+            .old_parent(Some(id))
+            .build()
+            .execute(&tx)?;
+        q::HideImported::builder().id(id).build().execute(&tx)?;
+        q::DeleteOwn::builder().id(id).build().execute(&tx)?;
         tx.commit()?;
         Ok(())
     }
 
     /// Remembers which ephemeris produced the chart of a record.
     pub fn record_ephemeris(&mut self, id: ClientId, version: &str) -> Result<(), StoreError> {
-        self.db.execute(
-            "UPDATE client SET ephemeris_version=?2, engine_version=?3
-             WHERE id=?1 AND (ephemeris_version, engine_version) IS NOT (?2, ?3)",
-            params![id, version, ENGINE_VERSION],
-        )?;
-        Ok(())
+        one(q::SetEphemeris::builder()
+            .ephemeris_version(version)
+            .engine_version(ENGINE_VERSION)
+            .id(id)
+            .build()
+            .execute(&self.db)?)
     }
 
     /// Confirms the time of a record. `version` selects one of the source versions; without it
@@ -319,10 +302,14 @@ impl Store {
 
     /// Marks the shown moment of a provisional record as checked by the user.
     pub fn confirm_shown_time(&mut self, id: ClientId) -> Result<(), StoreError> {
-        one(self.db.execute(
-            "UPDATE client SET time_status=?2, user_edited=1 WHERE id=?1 AND time_status=?3",
-            params![id, TimeStatus::Confirmed, TimeStatus::Unverified],
-        )?)
+        let tx = self.write()?;
+        if read_client(&tx, id)?.time_status != TimeStatus::Unverified {
+            return Err(StoreError::NotFound);
+        }
+        set_status(&tx, id, TimeStatus::Confirmed)?;
+        q::MarkEdited::builder().id(id).build().execute(&tx)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Everything Sotis ever said about a record, the accepted version first.
@@ -331,30 +318,19 @@ impl Store {
         id: ClientId,
         zones: &Zones,
     ) -> Result<Vec<SourceVersion>, StoreError> {
-        let mut statement = self.db.prepare(&format!(
-            "{SELECT_VERSION} WHERE client_id=?1 ORDER BY state <> 'accepted', id"
-        ))?;
-        let rows = statement
-            .query_map([id], version_row)?
-            .collect::<Result<Vec<_>, _>>()?;
-        rows.into_iter()
-            .map(|v| {
-                let place = v.place();
-                let time = match v.jd {
-                    Some(jd) => source_time(jd, v.gmt.unwrap_or(0.0), place.as_ref(), zones).ok(),
-                    None => None,
-                };
-                Ok(SourceVersion {
-                    id: v.id,
-                    file: v.file,
-                    state: v.state,
-                    name: v.name,
-                    comment: v.comment,
-                    place,
-                    time,
-                })
+        let versions = read_versions(&self.db, id)?;
+        Ok(versions
+            .into_iter()
+            .map(|v| SourceVersion {
+                id: v.id,
+                state: v.state,
+                place: place_of(&v),
+                time: source_time(&v, zones).ok(),
+                file: v.file,
+                name: v.name,
+                comment: v.comment,
             })
-            .collect()
+            .collect())
     }
 
     /// Answers a question about a changed source record.
@@ -366,41 +342,30 @@ impl Store {
         zones: &Zones,
     ) -> Result<(), StoreError> {
         let tx = self.write()?;
-        let v = tx
-            .query_row(
-                &format!("{SELECT_VERSION} WHERE id=?1 AND state='pending'"),
-                [version],
-                version_row,
-            )
-            .optional()?
+        let new = q::GetVersion::builder()
+            .id(version)
+            .build()
+            .query_opt(&tx)?
+            .filter(|v| v.state == VersionState::Pending)
             .ok_or(StoreError::NotFound)?;
         if accept {
-            let old = read_accepted(&tx, v.client_id)?;
-            tx.execute(
-                "UPDATE source_version SET state='rejected' WHERE client_id=?1 AND state='accepted'",
-                [v.client_id],
-            )?;
-            tx.execute(
-                "UPDATE source_version SET state='accepted' WHERE id=?1",
-                [version],
-            )?;
-            tx.execute(
-                "UPDATE client SET name=?2, comment=?3, deleted=0 WHERE id=?1",
-                params![v.client_id, v.name, v.comment],
-            )?;
-            if (old.jd, old.gmt, old.latitude, old.longitude)
-                != (v.jd, v.gmt, v.latitude, v.longitude)
-            {
+            let old = read_accepted(&tx, new.client_id)?;
+            set_state(&tx, old.id, VersionState::Rejected)?;
+            set_state(&tx, new.id, VersionState::Accepted)?;
+            q::SetSourceText::builder()
+                .name(&new.name)
+                .comment(&new.comment)
+                .id(new.client_id)
+                .build()
+                .execute(&tx)?;
+            if raw_moment(&old) != raw_moment(&new) {
                 // A new moment cancels an earlier confirmation.
-                set_source_moment(&tx, &v, zones)?;
+                Working::from_source(&new, zones).save(&tx, new.client_id)?;
             }
         } else {
-            tx.execute(
-                "UPDATE source_version SET state='rejected' WHERE id=?1",
-                [version],
-            )?;
+            set_state(&tx, new.id, VersionState::Rejected)?;
         }
-        refresh_conflict(&tx, v.client_id, zones)?;
+        refresh_conflict(&tx, new.client_id, zones)?;
         tx.commit()?;
         Ok(())
     }
@@ -414,20 +379,34 @@ fn one(changed: usize) -> Result<(), StoreError> {
     }
 }
 
+fn set_state(db: &Connection, version: i64, state: VersionState) -> Result<(), StoreError> {
+    one(q::SetVersionState::builder()
+        .state(state)
+        .id(version)
+        .build()
+        .execute(db)?)
+}
+
+fn set_status(db: &Connection, id: ClientId, status: TimeStatus) -> Result<(), StoreError> {
+    one(q::SetTimeStatus::builder()
+        .time_status(status)
+        .id(id)
+        .build()
+        .execute(db)?)
+}
+
 pub(crate) fn read_default_settings(db: &Connection) -> Result<Settings, StoreError> {
-    let saved: Option<String> = db
-        .query_row(
-            "SELECT value FROM app_setting WHERE key=?1",
-            [DEFAULT_SETTINGS],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let saved = q::GetSetting::builder()
+        .key(DEFAULT_SETTINGS)
+        .build()
+        .query_opt(db)?;
     Ok(saved
-        .map(|s| serde_json::from_str(&s))
+        .map(|s| serde_json::from_str(&s.value))
         .transpose()?
         .unwrap_or_default())
 }
 
+/// Returns UTC of the entered time.
 fn check_draft(draft: &ClientDraft) -> Result<f64, StoreError> {
     let Place {
         latitude,
@@ -485,138 +464,156 @@ fn civil_parse(text: &str) -> Option<Civil> {
     })
 }
 
-const SELECT_CLIENT: &str = "SELECT c.*, (SELECT count(*) FROM source_version v
-    WHERE v.client_id = c.id AND v.state = 'pending') AS pending FROM client c";
-
-/// A row whose settings are not parsed yet.
-struct ClientRow {
-    client: Client,
-    settings: String,
+/// The moment and place a chart is built from.
+#[derive(Default)]
+struct Working {
+    local: Option<Civil>,
+    zone: Option<String>,
+    offset_seconds: Option<i32>,
+    jd_ut: Option<f64>,
+    place: Option<Place>,
+    status: Option<TimeStatus>,
+    tzdb_version: String,
 }
 
-impl ClientRow {
-    fn into_client(self) -> Result<Client, StoreError> {
-        Ok(Client {
-            settings: serde_json::from_str(&self.settings)?,
-            ..self.client
-        })
+impl Working {
+    fn from_draft(draft: &ClientDraft, jd_ut: f64, status: TimeStatus, tzdb: String) -> Self {
+        Self {
+            local: Some(draft.time.local),
+            zone: draft.time.zone.clone(),
+            offset_seconds: Some(draft.time.offset_seconds),
+            jd_ut: Some(jd_ut),
+            place: Some(draft.place.clone()),
+            status: Some(status),
+            tzdb_version: tzdb,
+        }
+    }
+
+    /// Exactly what Sotis stored, with the trust it deserves.
+    fn from_source(version: &GetVersionRow, zones: &Zones) -> Self {
+        let status = classify(version, zones);
+        let time = source_time(version, zones).ok();
+        Self {
+            local: time.as_ref().map(|t| t.source_local),
+            offset_seconds: time.as_ref().map(|t| t.source_offset_seconds),
+            // The zone is written only when it agrees with the stored offset.
+            zone: time.filter(|_| status.allows_chart()).and_then(|t| t.zone),
+            jd_ut: version.jd,
+            place: place_of(version),
+            status: Some(status),
+            tzdb_version: tzdb_version(),
+        }
+    }
+
+    /// The source moment with the offset proposed by the program and approved by the user.
+    fn confirmed(place: Place, time: SourceTime) -> Self {
+        Self {
+            local: Some(time.proposed_local),
+            zone: time.zone,
+            offset_seconds: Some(time.proposed_offset_seconds),
+            jd_ut: Some(time.jd_ut),
+            place: Some(place),
+            status: Some(TimeStatus::Confirmed),
+            tzdb_version: tzdb_version(),
+        }
+    }
+
+    fn save(&self, db: &Connection, id: ClientId) -> Result<(), StoreError> {
+        let place = self.place.as_ref();
+        one(q::SetMoment::builder()
+            .local_time(self.local.map(civil_text).as_deref())
+            .zone(self.zone.as_deref())
+            .offset_seconds(self.offset_seconds.map(i64::from))
+            .jd_ut(self.jd_ut)
+            .time_status(self.status.unwrap_or(TimeStatus::Missing))
+            .place(place.map_or("", |p| &p.name))
+            .latitude(place.map(|p| p.latitude))
+            .longitude(place.map(|p| p.longitude))
+            .tzdb_version(&self.tzdb_version)
+            .id(id)
+            .build()
+            .execute(db)?)
     }
 }
 
-fn client_row(r: &Row<'_>) -> rusqlite::Result<ClientRow> {
-    let place = match (r.get("latitude")?, r.get("longitude")?) {
+fn into_client(db: &Connection, r: GetClientRow) -> Result<Client, StoreError> {
+    let pending = q::CountPending::builder()
+        .client_id(r.id)
+        .build()
+        .query_one(db)?
+        .pending;
+    let place = match (r.latitude, r.longitude) {
         (Some(latitude), Some(longitude)) => Some(Place {
-            name: r.get("place")?,
+            name: r.place,
             latitude,
             longitude,
         }),
         _ => None,
     };
-    let local: Option<String> = r.get("local_time")?;
-    Ok(ClientRow {
-        settings: r.get("settings")?,
-        client: Client {
-            id: r.get("id")?,
-            collection_id: r.get("collection_id")?,
-            parent_id: r.get("parent_id")?,
-            is_folder: r.get("is_folder")?,
-            name: r.get("name")?,
-            sex: r.get("sex")?,
-            comment: r.get("comment")?,
-            local: local.as_deref().and_then(civil_parse),
-            zone: r.get("zone")?,
-            offset_seconds: r.get("offset_seconds")?,
-            jd_ut: r.get("jd_ut")?,
-            time_status: r.get("time_status")?,
-            place,
-            settings: Settings::default(),
-            tzdb_version: r.get("tzdb_version")?,
-            engine_version: r.get("engine_version")?,
-            ephemeris_version: r.get("ephemeris_version")?,
-            from_sotis: r.get::<_, Option<String>>("source_db")?.is_some(),
-            pending: r.get("pending")?,
-        },
+    Ok(Client {
+        id: r.id,
+        collection_id: r.collection_id,
+        parent_id: r.parent_id,
+        is_folder: r.is_folder,
+        name: r.name,
+        sex: r.sex,
+        comment: r.comment,
+        local: r.local_time.as_deref().and_then(civil_parse),
+        zone: r.zone,
+        offset_seconds: r.offset_seconds.map(|s| s as i32),
+        jd_ut: r.jd_ut,
+        time_status: r.time_status,
+        place,
+        settings: serde_json::from_str(&r.settings)?,
+        tzdb_version: r.tzdb_version,
+        engine_version: r.engine_version,
+        ephemeris_version: r.ephemeris_version,
+        from_sotis: r.source_db.is_some(),
+        pending: pending as u32,
     })
 }
 
-pub(crate) fn read_client(db: &Connection, id: ClientId) -> Result<Client, StoreError> {
-    db.query_row(
-        &format!("{SELECT_CLIENT} WHERE c.id=?1 AND NOT c.deleted"),
-        [id],
-        client_row,
-    )
-    .optional()?
-    .ok_or(StoreError::NotFound)?
-    .into_client()
+fn read_client(db: &Connection, id: ClientId) -> Result<Client, StoreError> {
+    let row = q::GetClient::builder().id(id).build().query_opt(db)?;
+    into_client(db, row.ok_or(StoreError::NotFound)?)
 }
 
-const SELECT_VERSION: &str = "SELECT id, client_id, file, state, time_confirmed, name, comment,
-    place, jd, gmt, latitude, longitude FROM source_version";
-
-pub(crate) struct VersionRow {
-    pub id: i64,
-    pub client_id: ClientId,
-    pub file: String,
-    pub state: VersionState,
-    pub time_confirmed: bool,
-    pub name: String,
-    pub comment: String,
-    pub place_name: String,
-    pub jd: Option<f64>,
-    pub gmt: Option<f64>,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
+/// Every version of a record, the accepted one first.
+pub(crate) fn read_versions(
+    db: &Connection,
+    client: ClientId,
+) -> Result<Vec<GetVersionRow>, StoreError> {
+    let query = q::ListVersions::builder().client_id(client).build();
+    let rows = query
+        .prepare(db)?
+        .query_map(query.as_params(), GetVersionRow::from_row)?
+        .collect::<Result<_, _>>()?;
+    Ok(rows)
 }
 
-impl VersionRow {
-    fn place(&self) -> Option<Place> {
-        Some(Place {
-            name: self.place_name.clone(),
-            latitude: self.latitude?,
-            longitude: self.longitude?,
-        })
-    }
+fn read_accepted(db: &Connection, client: ClientId) -> Result<GetVersionRow, StoreError> {
+    let first = read_versions(db, client)?.into_iter().next();
+    first
+        .filter(|v| v.state == VersionState::Accepted)
+        .ok_or(StoreError::NotFound)
 }
 
-fn version_row(r: &Row<'_>) -> rusqlite::Result<VersionRow> {
-    Ok(VersionRow {
-        id: r.get(0)?,
-        client_id: r.get(1)?,
-        file: r.get(2)?,
-        state: r.get(3)?,
-        time_confirmed: r.get(4)?,
-        name: r.get(5)?,
-        comment: r.get(6)?,
-        place_name: r.get(7)?,
-        jd: r.get(8)?,
-        gmt: r.get(9)?,
-        latitude: r.get(10)?,
-        longitude: r.get(11)?,
+fn place_of(v: &GetVersionRow) -> Option<Place> {
+    Some(Place {
+        name: v.place.clone(),
+        latitude: v.latitude?,
+        longitude: v.longitude?,
     })
 }
 
-fn read_accepted(db: &Connection, client: ClientId) -> Result<VersionRow, StoreError> {
-    db.query_row(
-        &format!("{SELECT_VERSION} WHERE client_id=?1 AND state='accepted'"),
-        [client],
-        version_row,
-    )
-    .optional()?
-    .ok_or(StoreError::NotFound)
+fn raw_moment(v: &GetVersionRow) -> [Option<f64>; 4] {
+    [v.jd, v.gmt, v.latitude, v.longitude]
 }
 
-fn gmt_seconds(gmt: f64) -> i32 {
-    (gmt * 86400.0).round() as i32
-}
-
-fn source_time(
-    jd_ut: f64,
-    gmt: f64,
-    place: Option<&Place>,
-    zones: &Zones,
-) -> Result<SourceTime, StoreError> {
-    let source_offset_seconds = gmt_seconds(gmt);
-    let zone = place.and_then(|p| zones.at(p.latitude, p.longitude));
+fn source_time(version: &GetVersionRow, zones: &Zones) -> Result<SourceTime, StoreError> {
+    let jd_ut = version.jd.ok_or(StoreError::NotFound)?;
+    let source_offset_seconds = (version.gmt.unwrap_or(0.0) * 86400.0).round() as i32;
+    let zone = place_of(version).and_then(|p| zones.at(p.latitude, p.longitude));
     let proposed_offset_seconds = match &zone {
         Some(z) => zones.offset_at(z, jd_ut)?,
         None => source_offset_seconds,
@@ -638,61 +635,24 @@ fn source_time(
 }
 
 /// Rules 3, 4, 7 and 8 of docs/stage-0/import-rules.md.
-fn classify(record: &VersionRow, zones: &Zones) -> TimeStatus {
-    let Some(place) = record.place() else {
+fn classify(version: &GetVersionRow, zones: &Zones) -> TimeStatus {
+    if version.jd.is_none() || place_of(version).is_none() {
         return TimeStatus::Missing;
-    };
-    let Some(jd) = record.jd else {
-        return TimeStatus::Missing;
-    };
-    let Ok(time) = source_time(jd, record.gmt.unwrap_or(0.0), Some(&place), zones) else {
+    }
+    let Ok(time) = source_time(version, zones) else {
         return TimeStatus::NeedsReview;
     };
+    if time.zone.is_none() {
+        return TimeStatus::NeedsReview;
+    }
     // Historical offsets differ by seconds between databases.
     let fits = (time.source_offset_seconds - time.proposed_offset_seconds).abs() < 60;
-    let lost = time.source_offset_seconds == 0 && !fits;
-    match (fits, record.time_confirmed) {
-        _ if time.zone.is_none() => TimeStatus::NeedsReview,
+    match (fits, version.time_confirmed) {
         (true, true) => TimeStatus::Verified,
         (true, false) => TimeStatus::Unverified,
-        (false, true) if lost => TimeStatus::OffsetLost,
+        (false, true) if time.source_offset_seconds == 0 => TimeStatus::OffsetLost,
         (false, _) => TimeStatus::NeedsReview,
     }
-}
-
-/// Puts the moment of a source version into the working fields, as Sotis stored it.
-fn set_source_moment(
-    db: &Connection,
-    version: &VersionRow,
-    zones: &Zones,
-) -> Result<(), StoreError> {
-    let status = classify(version, zones);
-    let place = version.place();
-    let time = version
-        .jd
-        .and_then(|jd| source_time(jd, version.gmt.unwrap_or(0.0), place.as_ref(), zones).ok());
-    // The zone is written only when it agrees with the stored offset.
-    let zone = time
-        .as_ref()
-        .filter(|_| status.allows_chart())
-        .and_then(|t| t.zone.clone());
-    db.execute(
-        "UPDATE client SET local_time=?2, zone=?3, offset_seconds=?4, jd_ut=?5, time_status=?6,
-            place=?7, latitude=?8, longitude=?9, tzdb_version=?10 WHERE id=?1",
-        params![
-            version.client_id,
-            time.as_ref().map(|t| civil_text(t.source_local)),
-            zone,
-            time.as_ref().map(|t| t.source_offset_seconds),
-            version.jd,
-            status,
-            version.place_name,
-            version.latitude,
-            version.longitude,
-            tzdb_version(),
-        ],
-    )?;
-    Ok(())
 }
 
 /// Blocks the chart while sources disagree about the moment and the user has not decided;
@@ -702,37 +662,28 @@ pub(crate) fn refresh_conflict(
     client: ClientId,
     zones: &Zones,
 ) -> Result<(), StoreError> {
-    let status: TimeStatus = db.query_row(
-        "SELECT time_status FROM client WHERE id=?1",
-        [client],
-        |r| r.get(0),
-    )?;
+    let status = q::GetTimeStatus::builder()
+        .id(client)
+        .build()
+        .query_one(db)?
+        .time_status;
     if status == TimeStatus::Confirmed {
         return Ok(());
     }
-    let accepted = read_accepted(db, client)?;
-    let disputed: bool = db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM source_version WHERE client_id=?1 AND state='pending'
-            AND (jd, gmt, latitude, longitude) IS NOT (?2, ?3, ?4, ?5))",
-        params![
-            client,
-            accepted.jd,
-            accepted.gmt,
-            accepted.latitude,
-            accepted.longitude
-        ],
-        |r| r.get(0),
-    )?;
-    let status = if disputed {
-        TimeStatus::Conflict
-    } else {
-        classify(&accepted, zones)
-    };
-    db.execute(
-        "UPDATE client SET time_status=?2 WHERE id=?1",
-        params![client, status],
-    )?;
-    Ok(())
+    let versions = read_versions(db, client)?;
+    let (accepted, others) = versions.split_first().ok_or(StoreError::NotFound)?;
+    let disputed = others
+        .iter()
+        .any(|v| v.state == VersionState::Pending && raw_moment(v) != raw_moment(accepted));
+    set_status(
+        db,
+        client,
+        if disputed {
+            TimeStatus::Conflict
+        } else {
+            classify(accepted, zones)
+        },
+    )
 }
 
 fn confirm(
@@ -741,47 +692,31 @@ fn confirm(
     version: Option<i64>,
     zones: &Zones,
 ) -> Result<(), StoreError> {
-    let accepted = read_accepted(db, id)?;
     let chosen = match version {
-        None => accepted,
-        Some(v) => db
-            .query_row(
-                &format!("{SELECT_VERSION} WHERE id=?1 AND client_id=?2"),
-                [v, id],
-                version_row,
-            )
-            .optional()?
+        None => read_accepted(db, id)?,
+        Some(v) => q::GetVersion::builder()
+            .id(v)
+            .build()
+            .query_opt(db)?
+            .filter(|v| v.client_id == id)
             .ok_or(StoreError::NotFound)?,
     };
-    let place = chosen.place().ok_or(StoreError::BadPlace)?;
-    let jd = chosen.jd.ok_or(StoreError::NotFound)?;
-    let time = source_time(jd, chosen.gmt.unwrap_or(0.0), Some(&place), zones)?;
+    let place = place_of(&chosen).ok_or(StoreError::BadPlace)?;
+    let time = source_time(&chosen, zones)?;
     // Every version about the moment is answered by this choice.
-    db.execute(
-        "UPDATE source_version SET state='rejected' WHERE client_id=?1 AND id<>?2",
-        [id, chosen.id],
-    )?;
-    db.execute(
-        "UPDATE source_version SET state='accepted' WHERE id=?1",
-        [chosen.id],
-    )?;
-    db.execute(
-        "UPDATE client SET local_time=?2, zone=?3, offset_seconds=?4, jd_ut=?5, time_status=?6,
-            place=?7, latitude=?8, longitude=?9, tzdb_version=?10, user_edited=1 WHERE id=?1",
-        params![
-            id,
-            civil_text(time.proposed_local),
-            time.zone,
-            time.proposed_offset_seconds,
-            jd,
-            TimeStatus::Confirmed,
-            place.name,
-            place.latitude,
-            place.longitude,
-            tzdb_version(),
-        ],
-    )?;
+    q::RejectVersions::builder()
+        .client_id(id)
+        .build()
+        .execute(db)?;
+    set_state(db, chosen.id, VersionState::Accepted)?;
+    Working::confirmed(place, time).save(db, id)?;
+    q::MarkEdited::builder().id(id).build().execute(db)?;
     Ok(())
+}
+
+pub(crate) struct VersionSource<'a> {
+    pub file: &'a str,
+    pub time_confirmed: bool,
 }
 
 /// Adds a record seen for the first time.
@@ -789,44 +724,35 @@ pub(crate) fn insert_source(
     db: &Connection,
     collection: i64,
     record: &SotisRecord,
-    version: &VersionSource<'_>,
+    source: &VersionSource<'_>,
     settings: &str,
     zones: &Zones,
 ) -> Result<ClientId, StoreError> {
     let sex = match record.sex {
-        Some(0) => crate::Sex::Female,
-        Some(1) => crate::Sex::Male,
-        _ => crate::Sex::Unspecified,
+        Some(0) => Sex::Female,
+        Some(1) => Sex::Male,
+        _ => Sex::Unspecified,
     };
-    // Sotis keeps folders in the same table, without a moment and a place.
-    let folder = record.jd.is_none() && record.latitude.is_none();
-    db.execute(
-        "INSERT INTO client(collection_id, is_folder, name, sex, comment, time_status, settings,
-            tzdb_version, engine_version, source_db, source_record)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
-        params![
-            collection,
-            folder,
-            record.name,
-            sex,
-            record.comment,
-            TimeStatus::Missing,
-            settings,
-            tzdb_version(),
-            ENGINE_VERSION,
-            record.database,
-            record.ids,
-        ],
-    )?;
+    q::AddClient::builder()
+        .collection_id(collection)
+        .parent_id(None)
+        // Sotis keeps folders in the same table, without a moment and a place.
+        .is_folder(record.jd.is_none() && record.latitude.is_none())
+        .name(&record.name)
+        .sex(sex)
+        .comment(&record.comment)
+        .settings(settings)
+        .tzdb_version(&tzdb_version())
+        .engine_version(ENGINE_VERSION)
+        .source_db(Some(&record.database))
+        .source_record(Some(&record.ids))
+        .user_edited(false)
+        .build()
+        .execute(db)?;
     let id = db.last_insert_rowid();
-    insert_version(db, id, record, version, VersionState::Accepted)?;
-    set_source_moment(db, &read_accepted(db, id)?, zones)?;
+    insert_version(db, id, record, source, VersionState::Accepted)?;
+    Working::from_source(&read_accepted(db, id)?, zones).save(db, id)?;
     Ok(id)
-}
-
-pub(crate) struct VersionSource<'a> {
-    pub file: &'a str,
-    pub time_confirmed: bool,
 }
 
 pub(crate) fn insert_version(
@@ -836,25 +762,21 @@ pub(crate) fn insert_version(
     source: &VersionSource<'_>,
     state: VersionState,
 ) -> Result<(), StoreError> {
-    db.execute(
-        "INSERT INTO source_version(client_id, file, state, time_confirmed, name, sex, comment,
-            place, jd, gmt, latitude, longitude, parent)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-        params![
-            client,
-            source.file,
-            state,
-            source.time_confirmed,
-            record.name,
-            record.sex,
-            record.comment,
-            record.place,
-            record.jd,
-            record.gmt,
-            record.latitude,
-            record.longitude,
-            record.parent,
-        ],
-    )?;
+    q::AddVersion::builder()
+        .client_id(client)
+        .file(source.file)
+        .state(state)
+        .time_confirmed(source.time_confirmed)
+        .name(&record.name)
+        .sex(record.sex)
+        .comment(&record.comment)
+        .place(&record.place)
+        .jd(record.jd)
+        .gmt(record.gmt)
+        .latitude(record.latitude)
+        .longitude(record.longitude)
+        .parent(&record.parent)
+        .build()
+        .execute(db)?;
     Ok(())
 }

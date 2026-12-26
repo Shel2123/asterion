@@ -21,6 +21,12 @@ tasks:
       - cd data/ephe && shasum -a 256 -c --quiet SHA256SUMS
       - cd crates/swe-sys/vendor && shasum -a 256 -c --quiet SHA256SUMS
 
+  db:generate:
+    desc: Generate Rust code from crates/storage/src/queries.sql
+    dir: crates/storage
+    cmds:
+      - sqlc generate
+
   engine:build:
     desc: Build the Rust engine
     cmds:

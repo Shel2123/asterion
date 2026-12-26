@@ -1,11 +1,13 @@
 use std::path::Path;
 
 use geo_time::Zones;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::Connection;
 
+use crate::queries as q;
 use crate::sotis::{Evidence, SotisRecord, backups_beside, read_database};
 use crate::store::{
-    VersionSource, insert_source, insert_version, read_default_settings, refresh_conflict,
+    VersionSource, insert_source, insert_version, read_default_settings, read_versions,
+    refresh_conflict,
 };
 use crate::{ClientId, Store, StoreError, VersionState};
 
@@ -35,11 +37,11 @@ impl Store {
         let tx = self.write()?;
         let settings = serde_json::to_string(&read_default_settings(&tx)?)?;
         for d in &databases {
-            tx.execute(
-                "INSERT INTO collection(name, source_id) VALUES (?1, ?2)
-                 ON CONFLICT(source_id) DO NOTHING",
-                params![d.name, d.ids],
-            )?;
+            q::AddSourceCollection::builder()
+                .name(&d.name)
+                .source_id(Some(&d.ids))
+                .build()
+                .execute(&tx)?;
         }
 
         let mut report = ImportReport::default();
@@ -50,30 +52,28 @@ impl Store {
                 file: &source,
                 time_confirmed: evidence.confirms(record),
             };
-            let known = find(&tx, record)?;
-            let client = match known {
+            let client = match find(&tx, &record.database, &record.ids)? {
                 None => {
-                    let collection: i64 = tx
-                        .query_row(
-                            "SELECT id FROM collection WHERE source_id=?1",
-                            [&record.database],
-                            |r| r.get(0),
-                        )
-                        .optional()?
+                    let collection = q::FindSourceCollection::builder()
+                        .source_id(Some(&record.database))
+                        .build()
+                        .query_opt(&tx)?
                         .ok_or(StoreError::NotSotis)?;
+                    let id = insert_source(&tx, collection.id, record, &version, &settings, zones)?;
                     report.added += 1;
-                    let id = insert_source(&tx, collection, record, &version, &settings, zones)?;
                     fresh.push((id, record));
                     id
                 }
                 Some((id, deleted)) => {
-                    if seen(&tx, id, record)? {
-                        report.unchanged += u32::from(!deleted);
-                    } else {
+                    let known = seen(&tx, id, record)?;
+                    if !known {
                         insert_version(&tx, id, record, &version, VersionState::Pending)?;
-                        report.changed += u32::from(!deleted);
                     }
-                    report.deleted_here += u32::from(deleted);
+                    match (deleted, known) {
+                        (true, _) => report.deleted_here += 1,
+                        (false, true) => report.unchanged += 1,
+                        (false, false) => report.changed += 1,
+                    }
                     id
                 }
             };
@@ -96,12 +96,15 @@ impl Store {
         }
         // Parents are linked after all records exist, because a child may come first.
         for (id, record) in fresh {
-            tx.execute(
-                "UPDATE client SET parent_id=(SELECT id FROM client
-                    WHERE source_db=?2 AND source_record=?3 AND id<>?1 AND NOT deleted)
-                 WHERE id=?1",
-                params![id, record.database, record.parent],
-            )?;
+            if let Some((parent, false)) = find(&tx, &record.database, &record.parent)?
+                && parent != id
+            {
+                q::SetParent::builder()
+                    .parent_id(Some(parent))
+                    .id(id)
+                    .build()
+                    .execute(&tx)?;
+            }
         }
         tx.commit()?;
         Ok(report)
@@ -116,34 +119,25 @@ fn file_name(path: &Path) -> String {
 }
 
 /// The key is baser.ids + base.ids. Sotis reuses row numbers, so they never identify a record.
-fn find(db: &Connection, r: &SotisRecord) -> Result<Option<(ClientId, bool)>, StoreError> {
-    Ok(db
-        .query_row(
-            "SELECT id, deleted FROM client WHERE source_db=?1 AND source_record=?2",
-            [&r.database, &r.ids],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?)
+/// Returns the client and whether it is deleted here.
+fn find(
+    db: &Connection,
+    database: &str,
+    record: &str,
+) -> Result<Option<(ClientId, bool)>, StoreError> {
+    let row = q::FindImported::builder()
+        .source_db(Some(database))
+        .source_record(Some(record))
+        .build()
+        .query_opt(db)?;
+    Ok(row.map(|r| (r.id, r.deleted)))
 }
 
 /// Whether exactly this content was already imported, answered or not.
 fn seen(db: &Connection, client: ClientId, r: &SotisRecord) -> Result<bool, StoreError> {
-    Ok(db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM source_version WHERE client_id=?1
-            AND (name, sex, comment, place, jd, gmt, latitude, longitude, parent)
-             IS (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10))",
-        params![
-            client,
-            r.name,
-            r.sex,
-            r.comment,
-            r.place,
-            r.jd,
-            r.gmt,
-            r.latitude,
-            r.longitude,
-            r.parent
-        ],
-        |row| row.get(0),
-    )?)
+    Ok(read_versions(db, client)?.iter().any(|v| {
+        (&v.name, v.sex, &v.comment, &v.place, &v.parent)
+            == (&r.name, r.sex, &r.comment, &r.place, &r.parent)
+            && [v.jd, v.gmt, v.latitude, v.longitude] == [r.jd, r.gmt, r.latitude, r.longitude]
+    }))
 }

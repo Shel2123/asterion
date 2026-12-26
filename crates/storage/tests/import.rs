@@ -477,6 +477,85 @@ fn failed_import_leaves_no_trace() {
 }
 
 #[test]
+fn source_values_of_other_types_are_read_or_refused() {
+    let mut b = Bench::new();
+    sotis_db(&b.path("s.db"), "DB", &base_records());
+    let file = b.path("s.db");
+    let run = |sql: &str| Connection::open(&file).unwrap().execute_batch(sql).unwrap();
+    // Columns without a type keep whatever was written, as a foreign file may.
+    run(
+        "CREATE TABLE loose(base_ids, ids, prnts, name, sex, jd, gmt, city, lat, lon, comm);
+         INSERT INTO loose SELECT * FROM base; DROP TABLE base; ALTER TABLE loose RENAME TO base;
+         UPDATE base SET jd = 2458929, gmt = 0, lat = 51, lon = 0, name = 1984 WHERE ids = 'A';
+         UPDATE base SET jd = NULL, gmt = '', lat = NULL, lon = NULL, name = NULL, sex = NULL
+            WHERE ids = 'B';",
+    );
+    assert_eq!(b.import("s.db").added, 3);
+    let whole = b.named("1984");
+    assert_eq!((whole.jd_ut, whole.offset_seconds), (Some(NOON), Some(0)));
+    let empty = b.named("");
+    assert_eq!(
+        (empty.jd_ut, empty.sex, empty.is_folder),
+        (None, Sex::Unspecified, true)
+    );
+
+    let before = b.all();
+    for (column, bad, good) in [
+        ("jd", "'завтра'", "2458929.0"),
+        ("lat", "x'00'", "55.7522"),
+        ("sex", "1.5", "1"),
+        ("ids", "NULL", "'C'"),
+    ] {
+        run(&format!(
+            "UPDATE base SET {column} = {bad} WHERE name = 'Третья'"
+        ));
+        match b.store.import_sotis(&file, &b.zones) {
+            Err(StoreError::BadSource { column: c, .. }) => assert_eq!(c, column),
+            other => panic!("{column}: {other:?}"),
+        }
+        assert_eq!(b.all(), before);
+        run(&format!(
+            "UPDATE base SET {column} = {good} WHERE name = 'Третья'"
+        ));
+    }
+    assert_eq!(b.import("s.db").unchanged, 3);
+}
+
+/// The generated code reads real columns as f64 and would fail on an integer. STRICT tables turn
+/// 13 into 13.0 in a REAL column; a NUMERIC column would not, so the schema must have none.
+#[test]
+fn whole_numbers_survive_in_our_real_columns() {
+    let mut b = Bench::new();
+    sotis_db(
+        &b.path("s.db"),
+        "DB",
+        &[Rec("1", "Целые", Some(NOON), 0.0, (51.0, 0.0))],
+    );
+    b.import("s.db");
+    let app = Connection::open(b.path("app.sqlite")).unwrap();
+    app.execute(
+        "UPDATE client SET latitude = 52, longitude = 1, jd_ut = 2458929",
+        [],
+    )
+    .unwrap();
+    let place = b.named("Целые").place.unwrap();
+    assert_eq!((place.latitude, place.longitude), (52.0, 1.0));
+    let count = |sql: &str| app.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM pragma_table_list WHERE schema='main' AND name NOT LIKE 'sqlite_%' AND NOT strict"
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM sqlite_master m, pragma_table_xinfo(m.name) c WHERE m.type='table' AND c.type NOT IN ('INTEGER','REAL','TEXT')"
+        ),
+        0
+    );
+}
+
+#[test]
 fn import_does_not_write_to_the_source_folder() {
     let mut b = Bench::new();
     sotis_db(&b.path("bank/Sotis.db"), "DB", &base_records());
