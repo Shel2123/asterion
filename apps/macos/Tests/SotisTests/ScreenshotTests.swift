@@ -23,12 +23,13 @@ struct ScreenshotTests {
         for (index, tab) in model.tabs.enumerated() {
             model.activeID = tab.id
             try await shoot(MainView(model: model), CGSize(width: 1440, height: 830), "main-\(index)", in: folder)
+            try await shoot(
+                MainView(model: model), CGSize(width: 1180, height: 700), "main-small-\(index)", in: folder)
         }
         model.activeID = model.tabs.first { $0.title.contains("Sotis") }?.id
         let tab = try #require(model.active)
         let chart = try #require(tab.chart)
         let client = try #require(tab.client)
-        try await shoot(MainView(model: model), CGSize(width: 1180, height: 700), "main-small", in: folder)
         try await shoot(DatabaseView(model: model), CGSize(width: 1040, height: 640), "database", in: folder)
         try await shoot(AspectsTable(chart: chart), CGSize(width: 520, height: 820), "aspects", in: folder)
         try await shoot(DetailsForm(tab: tab), CGSize(width: 520, height: 820), "details", in: folder)

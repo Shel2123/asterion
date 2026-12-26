@@ -1,16 +1,20 @@
 import EngineBindings
 import SwiftUI
 
-/// Warnings above the wheel. The name, the time and the place are in the title of the window.
+/// The name of the chart and the warnings above the wheel. The height does not depend on the text,
+/// so the wheel keeps its place and size from chart to chart.
 struct ChartNotes: View {
+    /// Room for the name, two lines of details and two lines of warnings.
+    private static let height: CGFloat = 112
+
     let model: AppModel
     let tab: OpenChart
     let chart: Chart
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(tab.title).font(.title3.bold())
-            Text(tab.details).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Text(tab.title).font(.title3.bold()).lineLimit(1)
+            Text(details).lineLimit(2).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
             if let client = tab.client {
                 if tab.isUnsaved {
                     note("Изменено, в базе прежние данные", "pencil.circle", "Вернуть") { model.revert(tab) }
@@ -32,6 +36,13 @@ struct ChartNotes: View {
         .font(.callout)
         .textSelection(.enabled)
         .padding(.top, 4)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: Self.height, alignment: .top)
+    }
+
+    /// Keeps "в. д." and "с. ш." on one line.
+    private var details: String {
+        tab.details.replacing(/\ ([сюзв])\. ([шд])\./) { "\u{a0}\($0.1).\u{a0}\($0.2)." }
     }
 
     private func note(
