@@ -1,0 +1,23 @@
+[package]
+name = "sotis-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+astro-core.workspace = true
+uniffi.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

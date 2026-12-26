@@ -1,0 +1,15 @@
+/target
+/build
+/apps/macos/.build
+/apps/macos/Sources/EngineBindings
+/apps/macos/Sources/EngineFFI/include
+.DS_Store
+# Personal data must never enter the repository
+*.db
+*.db-wal
+*.db-shm
+*.backup
+*.smh
+*.usr
+*.flo
+/private

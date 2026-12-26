@@ -1,0 +1,54 @@
+{
+ "source": "Фото экрана Sotis, предварительный эталон",
+ "sotis_version": "3.11 (сборка 19.04.2024)",
+ "input": {
+  "local": "2026-12-25T06:54:28",
+  "utc_offset": "+03:00",
+  "lat": "55n45'08",
+  "lon": "37e36'56"
+ },
+ "settings": {
+  "topocentric": true,
+  "true_position": true,
+  "houses": "Placidus",
+  "node": "true",
+  "lilith": "mean"
+ },
+ "positions": {
+  "Sun": "3°21'43 Cap",
+  "Moon": "18°37'23 Can",
+  "Mercury": "29°03'58 Sag",
+  "Venus": "16°51'02 Sco",
+  "Mars": "8°50'29 Vir",
+  "Jupiter": "26°47'01 Leo R",
+  "Saturn": "8°06'58 Ari",
+  "Uranus": "2°31'12 Gem R",
+  "Neptune": "1°39'27 Ari",
+  "Pluto": "4°09'37 Aqu",
+  "TrueNode": "21°30'06 Aqu R",
+  "MeanLilith": "11°18'54 Cap",
+  "FortuneTable": "21°20'33 Tau"
+ },
+ "cusps": {
+  "1": "6°36'13 Sag",
+  "2": "13°23'47 Cap",
+  "3": "2°40'56 Pis",
+  "4": "10°47'23 Ari",
+  "5": "5°25'29 Tau",
+  "6": "22°44'54 Tau"
+ },
+ "points": {
+  "Фортуны": "21°51 Gem",
+  "Женитьбы": "26°21 Gem",
+  "Развода": "4°21 Vir",
+  "Увольнения": "1°32 Sag",
+  "Операции": "7°19 Tau",
+  "Призвания": "26°03 Ari",
+  "Славы": "13°10 Ari"
+ },
+ "swe_max_diff_arcsec": {
+  "moon": 13.1,
+  "other_planets": 1.9,
+  "cusps": 0.6
+ }
+}

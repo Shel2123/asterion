@@ -1,0 +1,272 @@
+use std::ffi::{CStr, CString, c_char, c_int};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use swe_sys as swe;
+
+use crate::{
+    Body, ChartInput, HouseSystem, Houses, LilithKind, NodeKind, Position, Settings, Zodiac,
+    norm360,
+};
+
+/// Swiss Ephemeris keeps its configuration in process-wide variables. The lock is held from the
+/// first configuration call to the last result of one chart.
+static LIBRARY: Mutex<()> = Mutex::new(());
+
+const REQUIRED_FILES: [&str; 3] = ["sepl_18.se1", "semo_18.se1", "seas_18.se1"];
+
+#[derive(Debug, thiserror::Error)]
+pub enum EphemerisError {
+    #[error("ephemeris file is missing: {0}")]
+    MissingFile(PathBuf),
+    #[error("the ephemeris path is not valid: {0}")]
+    BadPath(PathBuf),
+    #[error("latitude, longitude or date is out of range")]
+    BadInput,
+    #[error("Swiss Ephemeris files were not used for {body:?}: {message}")]
+    WrongSource { body: Body, message: String },
+    #[error("calculation of {body:?} failed: {message}")]
+    Body { body: Body, message: String },
+    #[error("calculation of houses failed: {0}")]
+    Houses(String),
+    #[error("calculation of the ayanamsa failed: {0}")]
+    Ayanamsa(String),
+}
+
+pub(crate) struct Raw {
+    pub bodies: Vec<Position>,
+    pub houses: Houses,
+    pub ayanamsa: f64,
+    pub delta_t_seconds: f64,
+    pub version: String,
+}
+
+/// A directory with Swiss Ephemeris `.se1` files.
+#[derive(Debug, Clone)]
+pub struct Ephemeris {
+    path: CString,
+}
+
+struct Message([c_char; 256]);
+
+impl Message {
+    fn new() -> Self {
+        Self([0; 256])
+    }
+    fn text(&self) -> String {
+        // SAFETY: the buffer starts zeroed and the library writes at most 256 bytes with a NUL.
+        unsafe { CStr::from_ptr(self.0.as_ptr()) }
+            .to_string_lossy()
+            .trim()
+            .to_owned()
+    }
+}
+
+impl Ephemeris {
+    pub fn open(dir: &Path) -> Result<Self, EphemerisError> {
+        for name in REQUIRED_FILES {
+            let file = dir.join(name);
+            if !file.is_file() {
+                return Err(EphemerisError::MissingFile(file));
+            }
+        }
+        let path = dir
+            .to_str()
+            .and_then(|s| CString::new(s).ok())
+            // The library copies the path into a buffer of 256 bytes.
+            .filter(|p| p.as_bytes().len() < 240)
+            .ok_or_else(|| EphemerisError::BadPath(dir.to_owned()))?;
+        Ok(Self { path })
+    }
+
+    fn lock() -> MutexGuard<'static, ()> {
+        // The guarded state is configured from scratch each time, so poisoning is harmless.
+        LIBRARY.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn raw(
+        &self,
+        input: ChartInput,
+        settings: &Settings,
+    ) -> Result<Raw, EphemerisError> {
+        let ChartInput {
+            jd_ut,
+            latitude,
+            longitude,
+        } = input;
+        if !jd_ut.is_finite()
+            || !(-90.0..=90.0).contains(&latitude)
+            || !(-180.0..=180.0).contains(&longitude)
+        {
+            return Err(EphemerisError::BadInput);
+        }
+
+        let mut flags = swe::SEFLG_SWIEPH | swe::SEFLG_SPEED;
+        if settings.true_positions {
+            flags |= swe::SEFLG_TRUEPOS;
+        }
+        if settings.topocentric {
+            flags |= swe::SEFLG_TOPOCTR;
+        }
+
+        let _guard = Self::lock();
+        // SAFETY: the lock is held and the path is a valid C string.
+        unsafe {
+            swe::swe_set_ephe_path(self.path.as_ptr());
+            swe::swe_set_topo(longitude, latitude, 0.0);
+        }
+        let mut zodiac_flag = 0;
+        let mut ayanamsa = 0.0;
+        if let Zodiac::Sidereal(mode) = settings.zodiac {
+            zodiac_flag = swe::SEFLG_SIDEREAL;
+            let mut message = Message::new();
+            // SAFETY: the lock is held; both pointers are valid for the call.
+            let rc = unsafe {
+                swe::swe_set_sid_mode(mode, 0.0, 0.0);
+                swe::swe_get_ayanamsa_ex_ut(
+                    jd_ut,
+                    swe::SEFLG_SWIEPH,
+                    &mut ayanamsa,
+                    message.0.as_mut_ptr(),
+                )
+            };
+            if rc < 0 {
+                return Err(EphemerisError::Ayanamsa(message.text()));
+            }
+        }
+        flags |= zodiac_flag;
+
+        let node = match settings.node {
+            NodeKind::True => swe::SE_TRUE_NODE,
+            NodeKind::Mean => swe::SE_MEAN_NODE,
+        };
+        let lilith = match settings.lilith {
+            LilithKind::Mean => swe::SE_MEAN_APOG,
+            LilithKind::Osculating => swe::SE_OSCU_APOG,
+        };
+        let list = [
+            (Body::Sun, swe::SE_SUN),
+            (Body::Moon, swe::SE_MOON),
+            (Body::Mercury, swe::SE_MERCURY),
+            (Body::Venus, swe::SE_VENUS),
+            (Body::Mars, swe::SE_MARS),
+            (Body::Jupiter, swe::SE_JUPITER),
+            (Body::Saturn, swe::SE_SATURN),
+            (Body::Uranus, swe::SE_URANUS),
+            (Body::Neptune, swe::SE_NEPTUNE),
+            (Body::Pluto, swe::SE_PLUTO),
+            (Body::NorthNode, node),
+            (Body::Lilith, lilith),
+        ];
+        let mut bodies = Vec::with_capacity(list.len() + 2);
+        for (body, id) in list {
+            let p = Self::body(jd_ut, body, id, flags)?;
+            bodies.push(p);
+            if body == Body::NorthNode {
+                bodies.push(Position {
+                    body: Body::SouthNode,
+                    longitude: norm360(p.longitude + 180.0),
+                    latitude: -p.latitude,
+                    ..p
+                });
+            }
+        }
+
+        let houses = Self::houses(input, settings.house_system, zodiac_flag)?;
+
+        let mut version = Message::new();
+        // SAFETY: the lock is held; the buffer is 256 bytes, as the library requires.
+        let delta_t = unsafe {
+            swe::swe_version(version.0.as_mut_ptr());
+            swe::swe_deltat_ex(jd_ut, swe::SEFLG_SWIEPH, std::ptr::null_mut())
+        };
+        Ok(Raw {
+            bodies,
+            houses,
+            ayanamsa,
+            delta_t_seconds: delta_t * 86400.0,
+            version: version.text(),
+        })
+    }
+
+    /// Call only with the lock held.
+    fn body(jd_ut: f64, body: Body, id: c_int, flags: c_int) -> Result<Position, EphemerisError> {
+        let mut xx = [0.0; 6];
+        let mut message = Message::new();
+        // SAFETY: the library writes six doubles and at most 256 bytes.
+        let rc =
+            unsafe { swe::swe_calc_ut(jd_ut, id, flags, xx.as_mut_ptr(), message.0.as_mut_ptr()) };
+        if rc < 0 {
+            return Err(EphemerisError::Body {
+                body,
+                message: message.text(),
+            });
+        }
+        // The library silently falls back to the Moshier model when a file is absent.
+        if rc & swe::SEFLG_SWIEPH == 0 || rc & swe::SEFLG_MOSEPH != 0 {
+            return Err(EphemerisError::WrongSource {
+                body,
+                message: message.text(),
+            });
+        }
+        Ok(Position {
+            body,
+            longitude: norm360(xx[0]),
+            latitude: xx[1],
+            speed: xx[3],
+            house: 0,
+            antiscion: 0.0,
+        })
+    }
+
+    /// Call only with the lock held.
+    fn houses(
+        input: ChartInput,
+        requested: HouseSystem,
+        flags: c_int,
+    ) -> Result<Houses, EphemerisError> {
+        let call = |system: HouseSystem| {
+            let mut cusps = [0.0; 37];
+            let mut angles = [0.0; 10];
+            let mut message = Message::new();
+            // SAFETY: the buffers have the documented sizes; speeds are optional.
+            let rc = unsafe {
+                swe::swe_houses_ex2(
+                    input.jd_ut,
+                    flags,
+                    input.latitude,
+                    input.longitude,
+                    c_int::from(system.code()),
+                    cusps.as_mut_ptr(),
+                    angles.as_mut_ptr(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    message.0.as_mut_ptr(),
+                )
+            };
+            if rc < 0 {
+                Err(message.text())
+            } else {
+                Ok((cusps, angles))
+            }
+        };
+        // An error means that the system is undefined here. Ask for Porphyry explicitly, so the
+        // substitution is visible in `used`.
+        let (used, (cusps, angles)) = match call(requested) {
+            Ok(result) => (requested, result),
+            Err(first) => match call(HouseSystem::Porphyry) {
+                Ok(result) => (HouseSystem::Porphyry, result),
+                Err(_) => return Err(EphemerisError::Houses(first)),
+            },
+        };
+        let mut twelve = [0.0; 12];
+        twelve.copy_from_slice(&cusps[1..13]);
+        Ok(Houses {
+            requested,
+            used,
+            cusps: twelve,
+            ascendant: angles[0],
+            midheaven: angles[1],
+        })
+    }
+}

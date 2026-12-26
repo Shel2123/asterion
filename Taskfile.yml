@@ -1,0 +1,78 @@
+version: "3"
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+vars:
+  APP: build/Sotis.app
+  GEN: build/bindings
+
+tasks:
+  setup:
+    desc: Check the tools and the bundled data
+    cmds:
+      - cargo --version
+      - swift --version
+      - task: verify-data
+
+  verify-data:
+    desc: Compare vendored sources and data with their checksums
+    cmds:
+      - cd data/ephe && shasum -a 256 -c --quiet SHA256SUMS
+      - cd crates/swe-sys/vendor && shasum -a 256 -c --quiet SHA256SUMS
+
+  engine:build:
+    desc: Build the Rust engine
+    cmds:
+      - cargo build --release -p sotis-ffi --lib
+
+  engine:test:
+    desc: Run the engine tests
+    cmds:
+      - cargo test --workspace
+
+  engine:check-windows:
+    desc: Compile the engine for Windows without running it
+    cmds:
+      - cargo xwin check --workspace --target x86_64-pc-windows-msvc
+
+  bindings:
+    desc: Generate the Swift bindings
+    deps: [engine:build]
+    cmds:
+      - rm -rf {{.GEN}} && mkdir -p {{.GEN}} apps/macos/Sources/EngineFFI/include apps/macos/Sources/EngineBindings
+      - cargo run -q -p sotis-ffi --features bindgen --bin uniffi-bindgen-swift -- target/release/libsotis_ffi.a {{.GEN}} --swift-sources --headers --modulemap --module-name sotis_ffiFFI --modulemap-filename module.modulemap
+      - cp {{.GEN}}/*.swift apps/macos/Sources/EngineBindings/
+      - cp {{.GEN}}/*.h {{.GEN}}/module.modulemap apps/macos/Sources/EngineFFI/include/
+
+  mac:test:
+    desc: Run the Swift tests
+    deps: [bindings]
+    dir: apps/macos
+    env:
+      SOTIS_DATA_DIR: "{{.ROOT_DIR}}/data"
+    cmds:
+      - swift test
+
+  mac:build:
+    desc: Build Sotis.app
+    deps: [bindings, verify-data]
+    cmds:
+      - swift build -c release --package-path apps/macos
+      - rm -rf {{.APP}} && mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
+      - cp apps/macos/.build/release/Sotis {{.APP}}/Contents/MacOS/
+      - cp apps/macos/Info.plist {{.APP}}/Contents/
+      - cp -R data {{.APP}}/Contents/Resources/data
+      - codesign --force --sign - {{.APP}}
+
+  mac:run:
+    desc: Build and open the app
+    deps: [mac:build]
+    cmds:
+      - open {{.APP}}
+
+  lint:
+    desc: Formatting and lints
+    cmds:
+      - cargo fmt --all --check
+      - cargo clippy --workspace --all-targets -- -D warnings
