@@ -62,6 +62,11 @@ extension PairMember {
     }
 }
 
+/// Angular cusps have names of their own.
+func cuspTitle(_ house: UInt8) -> String {
+    [1: "As", 4: "IC", 7: "Ds", 10: "MC"][house] ?? roman(house)
+}
+
 func roman(_ house: UInt8) -> String {
     let names = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"]
     return names.indices.contains(Int(house) - 1) ? names[Int(house) - 1] : "?"
@@ -207,6 +212,3 @@ extension TimeStatus {
 
     var allowsChart: Bool { self == .verified || self == .confirmed || self == .unverified }
 }
-
-/// The tables that have not been compared with Sotis screens yet.
-let uncheckedNote = "Не сверено с экраном Sotis"

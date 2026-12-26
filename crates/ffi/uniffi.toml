@@ -1,0 +1,3 @@
+[bindings.swift]
+# Open charts are kept in a file between launches.
+generate_codable_conformance = true

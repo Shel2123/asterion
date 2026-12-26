@@ -1,25 +1,26 @@
 import EngineBindings
 import SwiftUI
 
+/// Follows the Sotis wheel: a coloured ring of signs, planets at the circle of aspects, houses
+/// with their degrees outside.
 struct WheelPainter {
     let chart: Chart
     let center: CGPoint
     let radius: Double
     let layout: WheelLayout
 
-    // Parts of the outer radius.
-    private let signInner = 0.86
-    private let glyphAt = 0.77
-    private let degreeAt = 0.68
-    private let minuteAt = 0.605
-    private let houseOuter = 0.55
-    private let aspectCircle = 0.485
+    // Parts of the whole radius.
+    private let label = 0.95
+    private let ringOuter = 0.875
+    private let ringInner = 0.765
+    private let glyphAt = 0.635
+    private let aspectCircle = 0.535
 
-    init(chart: Chart, size: CGSize) {
+    init(chart: Chart, size: CGSize, equalHouses: Bool) {
         self.chart = chart
         center = CGPoint(x: size.width / 2, y: size.height / 2)
-        radius = min(size.width, size.height) / 2 * 0.92
-        layout = WheelLayout(ascendant: chart.houses.ascendant)
+        radius = min(size.width, size.height) / 2
+        layout = WheelLayout(cusps: chart.houses.cusps, equalHouses: equalHouses)
     }
 
     func draw(in context: inout GraphicsContext) {
@@ -33,6 +34,10 @@ struct WheelPainter {
         layout.point(longitude, radius: radius * part, center: center)
     }
 
+    private func at(turn: Double, _ part: Double) -> CGPoint {
+        layout.point(turn: turn, radius: radius * part, center: center)
+    }
+
     private func circle(_ part: Double) -> Path {
         let r = radius * part
         return Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r))
@@ -42,114 +47,139 @@ struct WheelPainter {
         Path { $0.move(to: at(longitude, from)); $0.addLine(to: at(longitude, to)) }
     }
 
-    private func sector(from start: Double, to end: Double, inner: Double) -> Path {
+    private func sector(from start: Double) -> Path {
         Path { path in
-            let steps = stride(from: start, through: end, by: 1)
-            path.addLines(steps.map { at($0, 1) } + steps.reversed().map { at($0, inner) })
+            let steps = stride(from: start, through: start + 30, by: 1)
+            path.addLines(steps.map { at($0, ringOuter) } + steps.reversed().map { at($0, ringInner) })
             path.closeSubpath()
         }
     }
 
-    private func write(
-        _ text: String, at point: CGPoint, size: Double, color: Color, symbol: Bool = false,
-        weight: Font.Weight = .regular, _ context: inout GraphicsContext
-    ) {
-        let font: Font =
-            symbol
-            ? .custom("Apple Symbols", fixedSize: radius * size)
-            : .system(size: radius * size, weight: weight).monospacedDigit()
-        context.draw(Text(text).font(font).foregroundStyle(color), at: point)
+    private func symbol(_ text: String, _ size: Double) -> Text {
+        Text(text).font(.custom("Apple Symbols", fixedSize: radius * size))
+    }
+
+    private func number(_ text: String, _ size: Double, _ weight: Font.Weight = .medium) -> Text {
+        Text(text).font(.system(size: radius * size, weight: weight)).monospacedDigit()
     }
 
     private func drawSigns(_ context: inout GraphicsContext) {
-        context.fill(circle(1), with: .color(Palette.paper))
+        context.fill(circle(ringInner), with: .color(Palette.paper))
         for sign in 0..<12 {
             let start = Double(sign) * 30
-            let color = Palette.element(ofSign: sign)
-            context.fill(sector(from: start, to: start + 30, inner: signInner), with: .color(color.opacity(0.14)))
-            context.stroke(line(start, from: signInner, to: 1), with: .color(Palette.line))
-            write(ZodiacDegree.glyphs[sign], at: at(start + 15, 0.935), size: 0.095, color: color, symbol: true, &context)
+            let path = sector(from: start)
+            context.fill(path, with: .color(Palette.element(ofSign: sign)))
+            context.stroke(path, with: .color(Palette.paper), lineWidth: 1.5)
+            context.draw(
+                symbol(ZodiacDegree.glyphs[sign], 0.105).foregroundStyle(.white),
+                at: at(turn: middle(start), (ringOuter + ringInner) / 2))
         }
-        for degree in 0..<360 {
-            let length = degree % 10 == 0 ? 0.022 : degree % 5 == 0 ? 0.015 : 0.008
-            context.stroke(
-                line(Double(degree), from: signInner, to: signInner - length),
-                with: .color(Palette.line), lineWidth: 0.7)
-        }
-        context.stroke(circle(1), with: .color(Palette.line), lineWidth: 1.2)
-        context.stroke(circle(signInner), with: .color(Palette.line), lineWidth: 1.2)
+    }
+
+    /// The middle of the drawn sector, which differs from 15° when the sign is stretched.
+    private func middle(_ start: Double) -> Double {
+        let from = layout.turn(start)
+        let to = layout.turn(start + 30)
+        return (from + (to < from ? to + 360 : to)) / 2
     }
 
     private func drawHouses(_ context: inout GraphicsContext) {
-        let cusps = chart.houses.cusps
-        context.fill(circle(houseOuter), with: .color(Palette.ring))
-        context.fill(circle(aspectCircle), with: .color(Palette.paper))
-        context.stroke(circle(houseOuter), with: .color(Palette.line))
-        context.stroke(circle(aspectCircle), with: .color(Palette.line))
-        for (index, cusp) in cusps.enumerated() {
+        for (index, cusp) in chart.houses.cusps.enumerated() {
+            let color =
+                switch index {
+                case 0: Palette.ascendant
+                case 9: Palette.midheaven
+                default: Palette.faint
+                }
             let isAngle = index % 3 == 0
-            context.stroke(
-                line(cusp, from: aspectCircle, to: signInner),
-                with: .color(isAngle ? Palette.ink : Palette.line), lineWidth: isAngle ? 1.8 : 0.9)
-            let width = (cusps[(index + 1) % 12] - cusp + 360).truncatingRemainder(dividingBy: 360)
-            write(
-                "\(index + 1)", at: at(cusp + width / 2, (houseOuter + aspectCircle) / 2),
-                size: 0.042, color: Palette.faint, &context)
+            for (from, to) in [(aspectCircle, ringInner), (ringOuter, ringOuter + 0.025)] {
+                context.stroke(
+                    line(cusp, from: from, to: to), with: .color(color), lineWidth: isAngle ? 2.2 : 0.9)
+            }
+            let name = number(cuspTitle(UInt8(index + 1)), 0.048, isAngle ? .bold : .medium)
+            let degree = number("\(ZodiacDegree(cusp).ordinal)", 0.034).baselineOffset(radius * 0.022)
+            context.draw(Text("\(name)\(degree)").foregroundStyle(Palette.ink), at: at(cusp, label))
         }
-        for (name, longitude) in [
-            ("Asc", chart.houses.ascendant), ("MC", chart.houses.midheaven),
-            ("Dsc", chart.houses.ascendant + 180), ("IC", chart.houses.midheaven + 180),
-        ] {
-            write(name, at: at(longitude, 1.05), size: 0.042, color: Palette.ink, weight: .semibold, &context)
-        }
+    }
+
+    /// Sotis draws lines between the planets and Lilith; the rest is in the table.
+    private func hasLine(_ aspect: Aspect) -> Bool {
+        guard case .body(let a) = aspect.first, case .body(let b) = aspect.second else { return false }
+        return !a.isPoint && (!b.isPoint || b == .lilith)
     }
 
     private func drawAspects(_ context: inout GraphicsContext) {
-        // Lines to cusps would hide the picture; those aspects are in the table.
-        for aspect in chart.aspects {
+        context.stroke(circle(aspectCircle), with: .color(Palette.faint))
+        let unit = max(radius / 330, 0.6)
+        var marks: [(AspectStyle, CGPoint)] = []
+        for aspect in chart.aspects where hasLine(aspect) {
             guard case .body(let a) = aspect.first, case .body(let b) = aspect.second,
-                let from = longitude(a), let to = longitude(b)
+                let from = longitude(a), let to = longitude(b), aspect.angle > 0
             else { continue }
             let style = AspectStyle(angle: aspect.angle)
-            if style.nature == .conjunction { continue }
-            let path = Path { $0.move(to: at(from, aspectCircle)); $0.addLine(to: at(to, aspectCircle)) }
-            let isMinor = style.nature == .minor
+            let (start, end) = (at(from, aspectCircle), at(to, aspectCircle))
             context.stroke(
-                path, with: .color(style.color.opacity(isMinor ? 0.7 : 0.9)),
-                style: StrokeStyle(
-                    lineWidth: aspect.exact && !isMinor ? 1.9 : isMinor ? 0.8 : 1.1,
-                    dash: isMinor ? [3, 3] : []))
+                Path { $0.move(to: start); $0.addLine(to: end) }, with: .color(style.color.opacity(0.85)),
+                style: StrokeStyle(lineWidth: (aspect.exact ? 1.7 : 1) * unit, dash: style.dash.map { $0 * unit }))
+            marks.append((style, free(from: start, to: end, among: marks.map(\.1))))
+        }
+        for (style, point) in marks {
+            let r = radius * 0.026
+            context.fill(
+                Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r)),
+                with: .color(Palette.paper))
+            context.draw(
+                Text(style.symbol).font(style.font(size: radius * 0.062)).foregroundStyle(style.color), at: point)
         }
     }
 
+    /// A place for the sign of the aspect near the middle of its line, clear of the other signs.
+    private func free(from a: CGPoint, to b: CGPoint, among taken: [CGPoint]) -> CGPoint {
+        let point = { (t: Double) in CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
+        let isFree = { (p: CGPoint) in taken.allSatisfy { hypot($0.x - p.x, $0.y - p.y) > radius * 0.065 } }
+        return [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74].map(point).first(where: isFree) ?? point(0.5)
+    }
+
     private func drawBodies(_ context: inout GraphicsContext) {
-        let places = WheelLayout.spread(chart.positions.map(\.longitude), gap: 8)
+        let places = WheelLayout.spread(chart.positions.map { layout.turn($0.longitude) }, gap: 11.5)
         for (position, place) in zip(chart.positions, places) {
-            let degree = ZodiacDegree(position.longitude)
-            var pointer = line(position.longitude, from: signInner, to: signInner - 0.03)
-            pointer.addLine(to: at(place, glyphAt + 0.045))
-            context.stroke(pointer, with: .color(Palette.faint), lineWidth: 0.8)
+            let dot = at(position.longitude, aspectCircle)
+            let r = radius * 0.009
+            let spot = at(turn: place, glyphAt)
             context.stroke(
-                line(position.longitude, from: houseOuter, to: houseOuter + 0.015),
-                with: .color(Palette.faint))
+                Path { $0.move(to: dot); $0.addLine(to: at(turn: place, glyphAt - 0.05)) },
+                with: .color(Palette.faint.opacity(0.6)), lineWidth: 0.7)
+            context.fill(
+                Path(ellipseIn: CGRect(x: dot.x - r, y: dot.y - r, width: 2 * r, height: 2 * r)),
+                with: .color(Palette.ink))
             // Cusp lines pass under the text, not through it.
-            for (part, size) in [(glyphAt, 0.043), (degreeAt, 0.034), (minuteAt, 0.03)] {
-                let c = at(place, part)
-                let r = radius * size
-                context.fill(
-                    Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)),
-                    with: .color(Palette.paper))
+            let clear = radius * 0.05
+            context.fill(
+                Path(ellipseIn: CGRect(x: spot.x - clear, y: spot.y - clear, width: 2 * clear, height: 2 * clear)),
+                with: .color(Palette.paper))
+            context.draw(
+                symbol(position.body.glyph + "\u{FE0E}", 0.105).foregroundStyle(Palette.ink),
+                at: CGPoint(x: spot.x - radius * 0.015, y: spot.y))
+            let side = spot.x + radius * 0.048
+            context.draw(
+                number("\(ZodiacDegree(position.longitude).ordinal)", 0.038).foregroundStyle(Palette.ink),
+                at: CGPoint(x: side, y: spot.y - radius * 0.03))
+            if position.isRetrograde {
+                context.draw(
+                    number("R", 0.032, .bold).foregroundStyle(Palette.hard),
+                    at: CGPoint(x: side, y: spot.y + radius * 0.022))
             }
-            write(position.body.glyph + "\u{FE0E}", at: at(place, glyphAt), size: 0.085, color: Palette.ink, symbol: true, &context)
-            write("\(degree.degree)°", at: at(place, degreeAt), size: 0.046, color: Palette.ink, weight: .medium, &context)
-            let mark = position.isRetrograde ? " R" : ""
-            write("\(twoDigits(degree.minute))′\(mark)", at: at(place, minuteAt), size: 0.034, color: Palette.faint, &context)
         }
     }
 
     private func longitude(_ body: Body) -> Double? {
         chart.positions.first { $0.body == body }?.longitude
     }
+}
+
+extension Body {
+    /// Not a planet: nodes, Lilith and the wheel of Fortune.
+    var isPoint: Bool { [.northNode, .southNode, .lilith, .fortune].contains(self) }
 }
 
 extension Position {

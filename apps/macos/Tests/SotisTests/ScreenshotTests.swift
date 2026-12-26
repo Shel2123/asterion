@@ -18,22 +18,25 @@ struct ScreenshotTests {
             engine: Engine(
                 dataDir: AppResources.dataDirectory.path(percentEncoded: false),
                 database: folder.appending(path: "sotis.sqlite").path(percentEncoded: false)))
-        let size = CGSize(width: 1280, height: 820)
-
-        for client in model.clients where !client.isFolder {
-            model.selection = client.id
-            guard case .ready(let chart) = model.chart else { continue }
-            try await shoot(MainView(model: model), size, "main-\(client.id)", in: folder)
-            guard client.parentId == nil else { continue }
-            try await shoot(AspectsTable(chart: chart), CGSize(width: 440, height: 820), "aspects", in: folder)
-            try await shoot(DignitiesTable(chart: chart), CGSize(width: 440, height: 420), "dignities", in: folder)
-            try await shoot(PointsTable(chart: chart), CGSize(width: 440, height: 820), "points", in: folder)
-            try await shoot(PlaceTab(client: client, chart: chart), CGSize(width: 440, height: 820), "place", in: folder)
-            try await shoot(EditorView(model: model, client: client), CGSize(width: 640, height: 700), "editor", in: folder)
-            try await shoot(
-                CalculationForm(settings: .constant(client.settings)), CGSize(width: 640, height: 700),
-                "settings", in: folder)
+        for client in model.clients where !client.isFolder { model.open(client.id) }
+        model.openNow()
+        for (index, tab) in model.tabs.enumerated() {
+            model.activeID = tab.id
+            try await shoot(MainView(model: model), CGSize(width: 1440, height: 830), "main-\(index)", in: folder)
         }
+        model.activeID = model.tabs.first { $0.title.contains("Sotis") }?.id
+        let tab = try #require(model.active)
+        let chart = try #require(tab.chart)
+        let client = try #require(tab.client)
+        try await shoot(MainView(model: model), CGSize(width: 1180, height: 700), "main-small", in: folder)
+        try await shoot(DatabaseView(model: model), CGSize(width: 1040, height: 640), "database", in: folder)
+        try await shoot(AspectsTable(chart: chart), CGSize(width: 520, height: 820), "aspects", in: folder)
+        try await shoot(DetailsForm(tab: tab), CGSize(width: 520, height: 820), "details", in: folder)
+        try await shoot(
+            EditorView(model: model, target: .chart(tab)), CGSize(width: 640, height: 700), "editor", in: folder)
+        try await shoot(
+            CalculationForm(settings: .constant(client.settings)), CGSize(width: 640, height: 700), "settings",
+            in: folder)
         for client in try model.reviewRecords() where [.offsetLost, .conflict].contains(client.timeStatus) {
             try await shoot(
                 ReviewView(model: model, first: client.id), CGSize(width: 860, height: 600),

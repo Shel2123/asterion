@@ -143,3 +143,33 @@ fn city_search_understands_russian_latin_and_old_names() {
     let moscow = &cities.search("Москва", 1).unwrap()[0];
     assert!((moscow.latitude - 55.75).abs() < 0.01 && (moscow.longitude - 37.62).abs() < 0.01);
 }
+
+#[test]
+fn time_moves_by_the_clock_and_by_the_calendar() {
+    use geo_time::TimeUnit::*;
+    let zones = Zones::default();
+    let at = |year, month, day, hour, minute| Civil {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second: 0,
+    };
+    let new_york = Some("America/New_York");
+    let (summer, winter) = (-4 * 3600, -5 * 3600);
+    // The night of 1 November 2026 has the hour from 1 to 2 twice.
+    let first = zones.shift(at(2026, 11, 1, 0, 30), summer, new_york, Hour, 1);
+    assert_eq!(first.unwrap(), (at(2026, 11, 1, 1, 30), summer));
+    let second = zones.shift(at(2026, 11, 1, 1, 30), summer, new_york, Hour, 1);
+    assert_eq!(second.unwrap(), (at(2026, 11, 1, 1, 30), winter));
+    // A day keeps the clock reading; 2:30 on 8 March does not exist.
+    let day = zones.shift(at(2026, 10, 31, 12, 0), summer, new_york, Day, 1);
+    assert_eq!(day.unwrap(), (at(2026, 11, 1, 12, 0), winter));
+    let skipped = zones.shift(at(2026, 3, 7, 2, 30), winter, new_york, Day, 1);
+    assert_eq!(skipped.unwrap(), (at(2026, 3, 8, 3, 30), summer));
+    let month = zones.shift(at(2026, 1, 31, 12, 0), 10_800, None, Month, 1);
+    assert_eq!(month.unwrap(), (at(2026, 2, 28, 12, 0), 10_800));
+    let year = zones.shift(at(2024, 2, 29, 12, 0), 10_800, None, Year, -1);
+    assert_eq!(year.unwrap(), (at(2023, 2, 28, 12, 0), 10_800));
+}

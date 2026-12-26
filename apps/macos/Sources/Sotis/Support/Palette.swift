@@ -3,15 +3,20 @@ import SwiftUI
 
 /// Every colour that is not a system one, each with a light and a dark value.
 enum Palette {
-    static let fire = adaptive(0xB8432F, 0xF08A6E)
-    static let earth = adaptive(0x5F7135, 0xA9BE78)
-    static let air = adaptive(0x9A6A12, 0xE3B95B)
-    static let water = adaptive(0x2F6690, 0x7DB4DC)
+    // The signs and the aspects keep the colours people know from Sotis.
+    static let fire = adaptive(0xEC6A63, 0xC9524C)
+    static let earth = adaptive(0xCDBB3F, 0xA3942B)
+    static let air = adaptive(0x9A9CF2, 0x6E70CC)
+    static let water = adaptive(0x4CCB8B, 0x2F9A65)
 
-    static let conjunction = adaptive(0x7A5195, 0xC09ADB)
-    static let soft = adaptive(0x2D7D8C, 0x68BFCD)
+    static let navy = adaptive(0x1F2A8C, 0x93A5FF)
+    static let red = adaptive(0xD6281F, 0xFF7D73)
+    static let green = adaptive(0x15803D, 0x6FD08C)
+    static let purple = adaptive(0x86209B, 0xDA93EA)
+    static let ascendant = red
+    static let midheaven = adaptive(0x1673D1, 0x6CB2FF)
+
     static let hard = adaptive(0xBF3B3B, 0xF07F7A)
-    static let minor = adaptive(0x8A8F98, 0x7F8793)
 
     static let paper = adaptive(0xFCFBF8, 0x171A21)
     static let ring = adaptive(0xF1EEE7, 0x20242E)

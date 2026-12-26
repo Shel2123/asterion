@@ -14,10 +14,15 @@ struct SotisApp: App {
                     description: Text(message(for: error)))
             }
         }
-        .defaultSize(width: 1280, height: 820)
+        .defaultSize(width: 1440, height: 860)
         .commands {
             if case .success(let model) = state.result { AppCommands(model: model) }
         }
+
+        Window("База данных", id: "database") {
+            if case .success(let model) = state.result { DatabaseView(model: model) }
+        }
+        .defaultSize(width: 1040, height: 640)
 
         SwiftUI.Settings {
             if case .success(let model) = state.result { PreferencesView(engine: model.engine) }

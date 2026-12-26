@@ -3,37 +3,30 @@ import SwiftUI
 
 struct DetailView: View {
     let model: AppModel
+    let tab: OpenChart
 
     var body: some View {
-        if let client = model.selected {
-            switch model.chart {
-            case .ready(let chart):
-                ChartView(model: model, client: client, chart: chart)
-            case .blocked:
-                ContentUnavailableView {
-                    Label(client.timeStatus.title, systemImage: "clock.badge.exclamationmark")
-                } description: {
-                    Text(client.timeStatus.explanation)
-                } actions: {
-                    if client.timeStatus == .missing {
-                        Button("Ввести данные") { model.sheet = .edit(client) }
-                    } else {
-                        Button("Проверить время") { model.sheet = .review(client.id) }
-                            .buttonStyle(.borderedProminent)
-                        Button("Ввести вручную") { model.sheet = .edit(client) }
-                    }
+        switch tab.state {
+        case .ready(let chart, let events):
+            ChartView(model: model, tab: tab, chart: chart, events: events)
+        case .blocked:
+            let status = tab.client?.timeStatus ?? .missing
+            ContentUnavailableView {
+                Label(status.title, systemImage: "clock.badge.exclamationmark")
+            } description: {
+                Text(status.explanation)
+            } actions: {
+                if status == .missing {
+                    Button("Ввести данные") { model.sheet = .edit(tab) }
+                } else {
+                    Button("Проверить время") { model.sheet = .review(tab.client?.id) }
+                        .buttonStyle(.borderedProminent)
+                    Button("Ввести вручную") { model.sheet = .edit(tab) }
                 }
-                .navigationTitle(client.name)
-            case .failed(let text):
-                ContentUnavailableView(
-                    "Карта не рассчитана", systemImage: "exclamationmark.triangle", description: Text(text))
-            case .none:
-                ContentUnavailableView(client.name, systemImage: "folder")
             }
-        } else {
+        case .failed(let text):
             ContentUnavailableView(
-                "Выберите карту", systemImage: "circle.hexagongrid",
-                description: Text("Или создайте новую: ⌘N"))
+                "Карта не рассчитана", systemImage: "exclamationmark.triangle", description: Text(text))
         }
     }
 }

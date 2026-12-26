@@ -11,6 +11,12 @@ struct TextTests {
         #expect(ZodiacDegree(273.361_944).text == "3°21′43″")
     }
 
+    @Test func degreesAreCutAsInSotis() {
+        #expect(ZodiacDegree(273.361_944).ordinal == 4)
+        #expect(ZodiacDegree(9.813).short == "9°48′")
+        #expect(Degrees.way(-8.116) == "−8°06′")
+    }
+
     @Test(arguments: [
         ("55.7522", 55.7522), ("55,7522", 55.7522), ("55°45′08″ N", 55.752_222), ("55n45'08", 55.752_222),
         ("55 45 08", 55.752_222), ("33s52", -33.866_667), ("-33.5", -33.5), ("33°30′00″ ю. ш.", -33.5),
@@ -64,11 +70,28 @@ struct WheelTests {
         #expect(WheelLayout.spread([10, 100, 200], gap: 7) == [10, 100, 200])
     }
 
+    @Test func marksOnTheRulerStayInside() {
+        let placed = WheelLayout.spread([95, 99, 100, 3], gap: 10, length: 100)
+        #expect(placed == [80, 90, 100, 3])
+    }
+
     @Test func ascendantIsOnTheLeftAndSignsGoCounterclockwise() {
-        let layout = WheelLayout(ascendant: 100)
+        let layout = WheelLayout(cusps: (0..<12).map { 100 + Double($0) * 30 }, equalHouses: false)
         let asc = layout.point(100, radius: 1, center: .zero)
         #expect(abs(asc.x + 1) < 1e-9 && abs(asc.y) < 1e-9)
         // The first house is under the horizon: y grows downwards.
         #expect(layout.point(110, radius: 1, center: .zero).y > 0)
+    }
+
+    @Test func equalHousesPutTheMidheavenOnTop() {
+        // Cusps of the chart on the Sotis screen.
+        let half = [246.604, 283.396, 332.682, 10.79, 35.425, 52.748]
+        let cusps = half + half.map { ($0 + 180).truncatingRemainder(dividingBy: 360) }
+        let layout = WheelLayout(cusps: cusps, equalHouses: true)
+        for (house, cusp) in cusps.enumerated() { #expect(abs(layout.turn(cusp) - Double(house) * 30) < 1e-9) }
+        let top = layout.point(cusps[9], radius: 1, center: .zero)
+        #expect(abs(top.x) < 1e-9 && abs(top.y + 1) < 1e-9)
+        // The third house holds 0° of Aries and passes over the end of the circle.
+        #expect(layout.turn(359) < layout.turn(1) && layout.turn(1) < 90)
     }
 }

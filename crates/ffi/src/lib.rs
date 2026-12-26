@@ -5,10 +5,13 @@ mod types;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use astro_core::{Chart, ChartInput, Ephemeris, EphemerisError, Settings};
-use geo_time::{Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, Zones};
+use astro_core::{Chart, ChartInput, Ephemeris, EphemerisError, Settings, SignEvent};
+use geo_time::{
+    Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, TimeUnit, Zones,
+};
 use storage::{
     Client, ClientDraft, Collection, ImportReport, Place, SourceVersion, Store, StoreError,
+    TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -160,6 +163,26 @@ impl Engine {
         Ok(chart)
     }
 
+    /// A chart that is not in the database.
+    pub fn draft_chart(&self, draft: ClientDraft) -> Result<Chart> {
+        let moment = geo_time::jd_of(draft.time.local, draft.time.offset_seconds)?;
+        let input = ChartInput {
+            jd_ut: moment.jd_ut,
+            latitude: draft.place.latitude,
+            longitude: draft.place.longitude,
+        };
+        Ok(astro_core::calculate(
+            &self.ephemeris,
+            input,
+            &draft.settings,
+        )?)
+    }
+
+    /// Ingresses, turns and exact aspects of the seven planets while they stay in their signs.
+    pub fn sign_events(&self, input: ChartInput, settings: Settings) -> Result<Vec<SignEvent>> {
+        Ok(astro_core::sign_events(&self.ephemeris, input, &settings)?)
+    }
+
     pub fn default_settings(&self) -> Result<Settings> {
         Ok(self.store().default_settings()?)
     }
@@ -194,6 +217,31 @@ impl Engine {
 
     pub fn resolve_local(&self, zone: String, local: Civil) -> Result<LocalResolution> {
         Ok(self.zones.resolve(&zone, local)?)
+    }
+
+    /// The clock of a place at an instant, for a chart of the present moment.
+    pub fn time_at(&self, jd_ut: f64, zone: String) -> Result<TimeChoice> {
+        let (local, offset_seconds) = self.zones.clock_at(jd_ut, Some(&zone), 0)?;
+        Ok(TimeChoice {
+            local,
+            zone: Some(zone),
+            offset_seconds,
+        })
+    }
+
+    pub fn shift_time(&self, time: TimeChoice, unit: TimeUnit, amount: i32) -> Result<TimeChoice> {
+        let (local, offset_seconds) = self.zones.shift(
+            time.local,
+            time.offset_seconds,
+            time.zone.as_deref(),
+            unit,
+            amount,
+        )?;
+        Ok(TimeChoice {
+            local,
+            offset_seconds,
+            ..time
+        })
     }
 
     pub fn moment(&self, local: Civil, offset_seconds: i32) -> Result<Moment> {
@@ -309,7 +357,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use storage::{Sex, TimeChoice};
+    use storage::Sex;
 
     #[test]
     fn a_record_is_saved_reopened_and_drawn() {

@@ -47,6 +47,32 @@ pub struct Ephemeris {
     path: CString,
 }
 
+/// Holds the lock while the library is configured for one calculation.
+pub(crate) struct Session {
+    flags: c_int,
+    zodiac_flag: c_int,
+    ayanamsa: f64,
+    _guard: MutexGuard<'static, ()>,
+}
+
+impl Session {
+    /// Longitude and speed of one of the seven classical planets.
+    pub fn longitude(&self, body: Body, jd_ut: f64) -> Result<(f64, f64), EphemerisError> {
+        let id = match body {
+            Body::Sun => swe::SE_SUN,
+            Body::Moon => swe::SE_MOON,
+            Body::Mercury => swe::SE_MERCURY,
+            Body::Venus => swe::SE_VENUS,
+            Body::Mars => swe::SE_MARS,
+            Body::Jupiter => swe::SE_JUPITER,
+            Body::Saturn => swe::SE_SATURN,
+            _ => return Err(EphemerisError::BadInput),
+        };
+        let p = Ephemeris::body(jd_ut, body, id, self.flags)?;
+        Ok((p.longitude, p.speed))
+    }
+}
+
 struct Message([c_char; 256]);
 
 impl Message {
@@ -84,11 +110,12 @@ impl Ephemeris {
         LIBRARY.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn raw(
+    /// Locks the library and configures it for one place and one set of settings.
+    pub(crate) fn session(
         &self,
         input: ChartInput,
         settings: &Settings,
-    ) -> Result<Raw, EphemerisError> {
+    ) -> Result<Session, EphemerisError> {
         let ChartInput {
             jd_ut,
             latitude,
@@ -109,7 +136,7 @@ impl Ephemeris {
             flags |= swe::SEFLG_TOPOCTR;
         }
 
-        let _guard = Self::lock();
+        let guard = Self::lock();
         // SAFETY: the lock is held and the path is a valid C string.
         unsafe {
             swe::swe_set_ephe_path(self.path.as_ptr());
@@ -134,7 +161,22 @@ impl Ephemeris {
                 return Err(EphemerisError::Ayanamsa(message.text()));
             }
         }
-        flags |= zodiac_flag;
+        Ok(Session {
+            flags: flags | zodiac_flag,
+            zodiac_flag,
+            ayanamsa,
+            _guard: guard,
+        })
+    }
+
+    pub(crate) fn raw(
+        &self,
+        input: ChartInput,
+        settings: &Settings,
+    ) -> Result<Raw, EphemerisError> {
+        let session = self.session(input, settings)?;
+        let (flags, zodiac_flag) = (session.flags, session.zodiac_flag);
+        let (jd_ut, ayanamsa) = (input.jd_ut, session.ayanamsa);
 
         let node = match settings.node {
             NodeKind::True => swe::SE_TRUE_NODE,

@@ -5,30 +5,34 @@ import Observation
 @MainActor @Observable
 final class AppModel {
     enum Sheet: Identifiable {
+        case newChart
+        case edit(OpenChart)
         case newRecord
-        case edit(Client)
+        case editRecord(Client)
         case review(Int64?)
+        case aspects(Chart)
+        case details(OpenChart)
 
         var id: String {
             switch self {
-            case .newRecord: "new"
-            case .edit(let client): "edit \(client.id)"
+            case .newChart: "new chart"
+            case .edit(let tab): "edit \(tab.id)"
+            case .newRecord: "new record"
+            case .editRecord(let client): "record \(client.id)"
             case .review: "review"
+            case .aspects: "aspects"
+            case .details(let tab): "details \(tab.id)"
             }
         }
-    }
-
-    enum ChartState {
-        case none
-        case ready(Chart)
-        case blocked
-        case failed(String)
     }
 
     let engine: Engine
     private(set) var collections: [Collection] = []
     private(set) var clients: [Client] = []
-    private(set) var chart = ChartState.none
+    private(set) var tabs: [OpenChart] = []
+    var activeID: UUID? {
+        didSet { if oldValue != activeID { keepTabs() } }
+    }
     /// Records in every collection whose time or changes wait for the user.
     private(set) var reviewCount = 0
     private(set) var isBusy = false
@@ -36,27 +40,37 @@ final class AppModel {
     var collectionID: Int64 = 0 {
         didSet { if oldValue != collectionID { perform { try reloadClients() } } }
     }
-    var selection: Int64? {
-        didSet { if oldValue != selection { updateChart() } }
-    }
+    /// The row chosen in the database window.
+    var selection: Int64?
+    var shiftUnit = TimeUnit.day
+    var shiftAmount = 1
     var search = ""
     var sheet: Sheet?
     var errorText: String?
     var notice: String?
 
-    init(engine: Engine) throws {
+    /// Nil in tests: nothing is kept between launches.
+    @ObservationIgnored private let tabsFile: URL?
+
+    init(engine: Engine, tabsFile: URL? = nil) throws {
         self.engine = engine
+        self.tabsFile = tabsFile
+        // Read before `reload`, which writes the list of open tabs.
+        let list = tabsFile.map(OpenChartList.read)
         try reload()
+        if let list { openTabs(list) }
     }
 
     static func open() throws -> AppModel {
-        let database = try AppResources.userDirectory().appending(path: "sotis.sqlite")
+        let folder = try AppResources.userDirectory()
         return try AppModel(
             engine: Engine(
                 dataDir: AppResources.dataDirectory.path(percentEncoded: false),
-                database: database.path(percentEncoded: false)))
+                database: folder.appending(path: "sotis.sqlite").path(percentEncoded: false)),
+            tabsFile: folder.appending(path: "Открытые карты.json"))
     }
 
+    var active: OpenChart? { tabs.first { $0.id == activeID } }
     var selected: Client? { clients.first { $0.id == selection } }
 
     var nodes: [RecordNode] {
@@ -84,13 +98,13 @@ final class AppModel {
             collectionID = collections.first?.id ?? 0
         }
         try reloadClients()
+        refreshTabs()
     }
 
     private func reloadClients() throws {
         clients = try engine.clients(collectionId: collectionID)
         if selected == nil { selection = nil }
         reviewCount = try reviewRecords().count
-        updateChart()
     }
 
     func reviewRecords() throws -> [Client] {
@@ -98,39 +112,201 @@ final class AppModel {
             .filter { !$0.isFolder && ($0.pending > 0 || $0.timeStatus.needsAnswer) }
     }
 
-    private func updateChart() {
-        guard let client = selected, !client.isFolder else {
-            chart = .none
-            return
-        }
-        guard client.timeStatus.allowsChart else {
-            chart = .blocked
-            return
-        }
+    // MARK: Open charts
+
+    private func calculate(_ tab: OpenChart) {
         do {
-            chart = .ready(try engine.chart(clientId: client.id))
-            // The first calculation writes the ephemeris version into the record.
-            if let index = clients.firstIndex(where: { $0.id == client.id }) {
-                clients[index] = try engine.client(id: client.id)
+            let chart: Chart
+            if tab.isUnsaved, let draft = tab.draft {
+                chart = try engine.draftChart(draft: draft)
+            } else if let client = tab.client, client.timeStatus.allowsChart {
+                // The saved moment itself, not a repeated conversion from local time.
+                chart = try engine.chart(clientId: client.id)
+                // The first calculation writes the ephemeris version into the record.
+                let updated = try engine.client(id: client.id)
+                tab.client = updated
+                if let index = clients.firstIndex(where: { $0.id == updated.id }) { clients[index] = updated }
+            } else {
+                tab.state = .blocked
+                return
             }
+            let events = try engine.signEvents(input: chart.input, settings: chart.settings)
+            tab.state = .ready(chart, events)
         } catch {
-            chart = .failed(message(for: error))
+            tab.state = .failed(message(for: error))
+        }
+    }
+
+    private func add(_ tab: OpenChart) {
+        calculate(tab)
+        tabs.append(tab)
+        activeID = tab.id
+    }
+
+    /// Opens a record, or goes to its tab when it is open already.
+    func open(_ id: Int64) {
+        if let tab = tabs.first(where: { $0.client?.id == id }) {
+            activeID = tab.id
+            return
+        }
+        perform {
+            let client = try engine.client(id: id)
+            if !client.isFolder { add(OpenChart(client: client)) }
+        }
+    }
+
+    func openDraft(_ draft: ClientDraft) { add(OpenChart(draft: draft)) }
+
+    /// A chart of the present moment for the place of the active chart, or for the last place used.
+    func openNow() {
+        perform {
+            let place =
+                try active?.draft?.place ?? engine.recentPlaces(limit: 1).first
+                ?? Place(name: "Москва", latitude: 55.752_22, longitude: 37.615_56)
+            let zone = engine.zoneAt(latitude: place.latitude, longitude: place.longitude) ?? "Etc/UTC"
+            let jd = Date.now.timeIntervalSince1970 / 86400 + 2_440_587.5
+            openDraft(
+                ClientDraft(
+                    name: "", sex: .unspecified, comment: "",
+                    time: try engine.timeAt(jdUt: jd, zone: zone), place: place,
+                    settings: try engine.defaultSettings()))
+        }
+    }
+
+    /// Changes only the open chart; the database waits for `writeToDatabase`.
+    func change(_ tab: OpenChart, to draft: ClientDraft) {
+        guard tab.draft != draft else { return }
+        tab.draft = draft
+        tab.isUnsaved = true
+        calculate(tab)
+        keepTabs()
+    }
+
+    func shift(_ direction: Int32) {
+        guard let tab = active, var draft = tab.draft else { return }
+        perform {
+            draft.time = try engine.shiftTime(
+                time: draft.time, unit: shiftUnit, amount: direction * Int32(clamping: shiftAmount))
+            change(tab, to: draft)
+        }
+    }
+
+    /// Returns to what the database holds.
+    func revert(_ tab: OpenChart) {
+        guard let client = tab.client else { return }
+        tab.draft = ClientDraft(client)
+        tab.isUnsaved = false
+        calculate(tab)
+        keepTabs()
+    }
+
+    func writeToDatabase(_ tab: OpenChart) {
+        guard let draft = tab.draft, tab.isUnsaved else { return }
+        perform {
+            let id: Int64
+            if let client = tab.client {
+                id = client.id
+                try engine.updateClient(id: id, draft: draft)
+            } else {
+                id = try engine.addClient(
+                    collectionId: collectionID, parentId: targetFolder, draft: draft)
+            }
+            tab.client = try engine.client(id: id)
+            tab.isUnsaved = false
+            calculate(tab)
+            try reload()
+            selection = id
+        }
+        keepTabs()
+    }
+
+    func close(_ tab: OpenChart) {
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tabs.remove(at: index)
+        if activeID == tab.id {
+            activeID = tabs.indices.contains(index) ? tabs[index].id : tabs.last?.id
+        }
+        keepTabs()
+    }
+
+    func closeAll() {
+        tabs = []
+        activeID = nil
+        keepTabs()
+    }
+
+    /// After a change in the database: open records show the new values, unsaved work stays.
+    private func refreshTabs() {
+        for tab in tabs {
+            guard let old = tab.client else { continue }
+            guard let new = try? engine.client(id: old.id) else {
+                tab.client = nil
+                tab.isUnsaved = tab.draft != nil
+                continue
+            }
+            tab.client = new
+            if !tab.isUnsaved && new != old {
+                tab.draft = ClientDraft(new)
+                calculate(tab)
+            }
+        }
+        tabs.removeAll { $0.client == nil && $0.draft == nil }
+        if active == nil { activeID = tabs.last?.id }
+        keepTabs()
+    }
+
+    private func openTabs(_ list: OpenChartList) {
+        for entry in list.entries {
+            let client = entry.clientID.flatMap { try? engine.client(id: $0) }
+            if let draft = entry.draft {
+                tabs.append(OpenChart(draft: draft, client: client))
+            } else if let client {
+                tabs.append(OpenChart(client: client))
+            }
+        }
+        tabs.forEach(calculate)
+        activeID = tabs.indices.contains(list.active) ? tabs[list.active].id : tabs.last?.id
+    }
+
+    private func keepTabs() {
+        guard let tabsFile else { return }
+        let entries = tabs.map {
+            OpenChartList.Entry(clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil)
+        }
+        let list = OpenChartList(
+            entries: entries, active: tabs.firstIndex { $0.id == activeID } ?? 0)
+        do {
+            try list.write(tabsFile)
+        } catch {
+            errorText = "Список открытых карт не сохранён: \(error.localizedDescription)"
         }
     }
 
     // MARK: Records
 
-    func save(_ draft: ClientDraft, replacing id: Int64?) -> Bool {
+    /// Writes a record from the database window and opens it.
+    func save(_ draft: ClientDraft, replacing old: Int64?) -> Bool {
         perform {
-            if let id {
-                try engine.updateClient(id: id, draft: draft)
-                try reload()
+            let id: Int64
+            if let old {
+                id = old
+                try engine.updateClient(id: old, draft: draft)
             } else {
-                let id = try engine.addClient(
+                id = try engine.addClient(
                     collectionId: collectionID, parentId: targetFolder, draft: draft)
-                try reload()
-                selection = id
             }
+            try reload()
+            selection = id
+            open(id)
+        }
+    }
+
+    func setComment(_ comment: String, of client: Client) {
+        guard var draft = ClientDraft(client), draft.comment != comment else { return }
+        draft.comment = comment
+        perform {
+            try engine.updateClient(id: client.id, draft: draft)
+            try reload()
         }
     }
 
@@ -224,6 +400,8 @@ final class AppModel {
             let safety = folder.appending(path: "До восстановления \(stamp).sotisbackup")
             let (from, to) = (file.path(percentEncoded: false), safety.path(percentEncoded: false))
             try await inBackground { try $0.restore(file: from, safetyCopy: to) }
+            // Numbers of records in the copy may belong to other people.
+            closeAll()
             selection = nil
             try reload()
             notice = "Данные восстановлены. Прежние сохранены: \(safety.path(percentEncoded: false))"

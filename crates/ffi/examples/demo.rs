@@ -120,6 +120,20 @@ fn main() {
         [2020, 6, 21, 12, 0, 0],
     );
 
+    // The app starts with these charts open.
+    let open: Vec<_> = engine
+        .clients(1)
+        .expect("records")
+        .iter()
+        .filter(|c| !c.is_folder)
+        .map(|c| format!(r#"{{"clientID":{}}}"#, c.id))
+        .collect();
+    std::fs::write(
+        folder.join("Открытые карты.json"),
+        format!(r#"{{"entries":[{}],"active":0}}"#, open.join(",")),
+    )
+    .expect("open charts");
+
     sotis_file(&source.join("Sotis.db"), 0.0);
     sotis_file(&source.join("Sotis_old.backup"), -0.125);
     std::fs::write(

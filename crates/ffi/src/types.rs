@@ -207,6 +207,29 @@ pub struct Chart {
     pub ephemeris_version: String,
 }
 
+#[uniffi::remote(Enum)]
+pub enum EventKind {
+    Enters,
+    Leaves,
+    TurnsRetrograde,
+    TurnsDirect,
+    Aspect {
+        other: Body,
+        other_retrograde: bool,
+        angle: f64,
+    },
+}
+
+#[uniffi::remote(Record)]
+pub struct SignEvent {
+    pub jd_ut: f64,
+    pub body: Body,
+    pub retrograde: bool,
+    pub kind: EventKind,
+    pub longitude: f64,
+    pub distance: Option<f64>,
+}
+
 #[uniffi::remote(Record)]
 pub struct Civil {
     pub year: i16,
@@ -215,6 +238,17 @@ pub struct Civil {
     pub hour: i8,
     pub minute: i8,
     pub second: i8,
+}
+
+#[uniffi::remote(Enum)]
+pub enum TimeUnit {
+    Second,
+    Minute,
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
 }
 
 #[uniffi::remote(Record)]

@@ -4,6 +4,7 @@ mod angle;
 mod aspects;
 mod dignity;
 mod ephemeris;
+mod events;
 mod points;
 mod settings;
 
@@ -11,6 +12,7 @@ pub use angle::{norm360, separation};
 pub use aspects::{Aspect, Motion, PairMember, pair_orbs, test_aspect};
 pub use dignity::{Dignities, Dignity, dignities};
 pub use ephemeris::{Ephemeris, EphemerisError};
+pub use events::{EventKind, SignEvent, sign_events};
 pub use points::{FixedStar, Part, PartKind, is_day};
 pub use settings::{
     AspectOrbs, HouseSystem, LilithKind, NodeKind, ORB_SLOTS, OrbRule, OrbScheme, Settings, Zodiac,

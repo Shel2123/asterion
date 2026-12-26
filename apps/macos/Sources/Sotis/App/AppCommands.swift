@@ -1,14 +1,37 @@
+import EngineBindings
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The menus keep the names and the order of Sotis; the keys are the same with ⌘ for Ctrl.
 struct AppCommands: Commands {
-    let model: AppModel
+    @Bindable var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(WheelView.equalHousesKey) private var equalHouses = true
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Новая карта…") { model.sheet = .newRecord }
+            Button("Создать карту…") { model.sheet = .newChart }
                 .keyboardShortcut("n")
+            Button("Карта на сейчас") { model.openNow() }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
+            Button("База данных") { openWindow(id: "database") }
+                .keyboardShortcut("b")
+            Button("Изменить карту…") { model.active.map { model.sheet = .edit($0) } }
+                .keyboardShortcut("e")
+                .disabled(model.active == nil)
             Divider()
+            Button("Закрыть карту") { model.active.map(model.close) }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+                .disabled(model.active == nil)
+            Button("Закрыть все карты") { model.closeAll() }
+                .disabled(model.tabs.isEmpty)
+        }
+        CommandGroup(replacing: .saveItem) {
+            Button("Записать в базу данных") { model.active.map(model.writeToDatabase) }
+                .keyboardShortcut("s")
+                .disabled(model.active?.isUnsaved != true)
+        }
+        CommandGroup(replacing: .importExport) {
             Button("Импорт базы Sotis…", action: importSotis)
                 .keyboardShortcut("i")
             Button("Проверка времени…") { model.sheet = .review(nil) }
@@ -16,6 +39,27 @@ struct AppCommands: Commands {
             Divider()
             Button("Сохранить копию данных…", action: backup)
             Button("Восстановить из копии…", action: restore)
+        }
+        CommandGroup(before: .toolbar) {
+            Toggle("Равные дома на круге", isOn: $equalHouses)
+            Divider()
+        }
+        CommandMenu("Инструменты") {
+            Button("Сдвинуть время вперёд") { model.shift(1) }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .disabled(model.active?.draft == nil)
+            Button("Сдвинуть время назад") { model.shift(-1) }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .disabled(model.active?.draft == nil)
+            Picker("Шаг", selection: $model.shiftUnit) {
+                ForEach(TimeUnit.all, id: \.self) { Text($0.title) }
+            }
+        }
+        CommandMenu("Анализ") {
+            Button("Список аспектов") { model.active?.chart.map { model.sheet = .aspects($0) } }
+                .disabled(model.active?.chart == nil)
+            Button("Данные и расчёт карты") { model.active.map { model.sheet = .details($0) } }
+                .disabled(model.active?.chart == nil)
         }
     }
 
@@ -40,7 +84,7 @@ struct AppCommands: Commands {
     private func restore() {
         let panel = NSOpenPanel()
         panel.message =
-            "Все текущие данные заменятся данными из копии. Прежние данные будут сохранены отдельно."
+            "Все текущие данные заменятся данными из копии, открытые карты закроются. Прежние данные будут сохранены отдельно."
         panel.prompt = "Восстановить"
         if panel.runModal() == .OK, let file = panel.url {
             Task { await model.restore(from: file) }

@@ -27,6 +27,9 @@ struct RecordFields: View {
             Section("Время") {
                 TextField("Дата", text: $form.date, prompt: Text("25.12.2026"))
                 TextField("Местное время", text: $form.time, prompt: Text("06:54:28"))
+                Button("Сейчас") { form.setNow() }
+                    .disabled(form.zone == nil)
+                    .help("Дата и время в этом месте в данную минуту")
                 Picker("Пояс", selection: $form.mode) {
                     ForEach(RecordForm.ZoneMode.allCases) { Text($0.title) }
                 }

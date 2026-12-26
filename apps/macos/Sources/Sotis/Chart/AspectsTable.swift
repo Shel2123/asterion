@@ -7,8 +7,6 @@ struct AspectsTable: View {
 
     var body: some View {
         List {
-            UncheckedNote()
-            Section("Сетка") { AspectGrid(chart: chart) }
             Section {
                 AspectList(aspects: visible.filter { !$0.hasCusp })
             } header: {
@@ -24,7 +22,7 @@ struct AspectsTable: View {
     }
 
     private var visible: [Aspect] {
-        chart.aspects.filter { showsMinor || AspectStyle(angle: $0.angle).nature != .minor }
+        chart.aspects.filter { showsMinor || AspectStyle.isMajor($0.angle) }
     }
 }
 
@@ -57,12 +55,12 @@ struct AspectList: View {
 
 struct AspectSymbol: View {
     let style: AspectStyle
+    var size = 17.0
 
     var body: some View {
-        Text(style.symbol + (style.symbol.count == 1 ? "\u{FE0E}" : ""))
-            .font(style.symbol.count == 1 ? .custom("Apple Symbols", size: 17, relativeTo: .body) : .caption)
+        Text(style.symbol)
+            .font(style.font(size: size))
             .foregroundStyle(style.color)
-            .help(style.title)
             .accessibilityLabel(style.title)
     }
 }

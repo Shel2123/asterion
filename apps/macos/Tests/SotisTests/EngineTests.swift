@@ -31,10 +31,7 @@ struct EngineTests {
         #expect(form.zone == "Europe/Moscow")
         #expect(form.utc.map(TimeText.full) == "25.12.2026, 03:54:28")
         #expect(model.save(try #require(form.draft), replacing: nil))
-        guard case .ready(let chart) = model.chart else {
-            Issue.record("no chart")
-            return
-        }
+        let chart = try #require(model.active?.chart)
         // 3°21'43 Capricorn on the photo of the Sotis screen.
         let sun = try #require(chart.positions.first { $0.body == .sun })
         #expect(abs(sun.longitude - (273 + 21.0 / 60 + 43.0 / 3600)) < 1.0 / 60)
@@ -69,5 +66,54 @@ struct EngineTests {
         again.time = "01:31"
         again.refresh()
         #expect(again.offset == winter)
+    }
+
+    @Test func openChartsChangeWithoutTheDatabase() throws {
+        let model = try AppModel(engine: engine())
+        let form = try form(model.engine, city: "Москва", "25.12.2026", "06:54:28")
+        model.openDraft(try #require(form.draft))
+        let tab = try #require(model.active)
+        #expect(tab.isUnsaved && model.clients.isEmpty)
+        guard case .ready(let chart, let events) = tab.state else {
+            Issue.record("no chart")
+            return
+        }
+        #expect(events.filter { $0.jdUt < chart.input.jdUt }.count == 19)
+
+        model.writeToDatabase(tab)
+        #expect(!tab.isUnsaved && model.clients.count == 1)
+        model.shiftUnit = .hour
+        model.shiftAmount = 2
+        model.shift(1)
+        #expect(tab.isUnsaved)
+        #expect(tab.draft.map { TimeText.full($0.time.local) } == "25.12.2026, 08:54:28")
+        #expect(model.clients.first?.local.map(TimeText.full) == "25.12.2026, 06:54:28")
+        model.revert(tab)
+        #expect(tab.chart == chart)
+
+        // Opening the same record goes to its tab.
+        model.open(try #require(tab.client).id)
+        #expect(model.tabs.count == 1)
+        model.delete(try #require(tab.client).id)
+        #expect(model.tabs.count == 1 && tab.isUnsaved)
+    }
+
+    @Test func openChartsReturnAfterARestart() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        let engine = try engine()
+        let first = try AppModel(engine: engine, tabsFile: file)
+        let form = try form(engine, city: "Москва", "25.12.2026", "06:54:28")
+        form.settings.houseSystem = .koch
+        let draft = try #require(form.draft)
+        #expect(first.save(draft, replacing: nil))
+        first.openDraft(draft)
+        first.shift(1)
+        first.activeID = first.tabs[0].id
+
+        let second = try AppModel(engine: engine, tabsFile: file)
+        #expect(second.tabs.map(\.isUnsaved) == [false, true])
+        #expect(second.tabs.map(\.draft) == first.tabs.map(\.draft))
+        #expect(second.tabs.map(\.chart) == first.tabs.map(\.chart))
+        #expect(second.active?.client?.id == first.active?.client?.id)
     }
 }

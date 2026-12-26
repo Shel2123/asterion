@@ -25,6 +25,10 @@ struct ZodiacDegree: Equatable {
 
     var glyph: String { Self.glyphs[sign] }
     var name: String { Self.names[sign] }
+    /// Without seconds, cut off as in Sotis: `26°38′`.
+    var short: String { "\(degree)°\(twoDigits(minute))′" }
+    /// The number of the degree, as on the Sotis wheel: 3°21′ lies in the fourth degree.
+    var ordinal: Int { degree + 1 }
     var text: String { "\(degree)°\(twoDigits(minute))′\(twoDigits(second))″" }
 }
 
@@ -35,6 +39,12 @@ enum Degrees {
     static func short(_ value: Double) -> String {
         let minutes = Int((abs(value) * 60).rounded())
         return "\(minutes / 60)°\(twoDigits(minutes % 60))′"
+    }
+
+    /// Way to an event: `−8°06′`, cut off as in Sotis.
+    static func way(_ value: Double) -> String {
+        let minutes = Int(abs(value) * 60)
+        return "\(value < 0 ? "−" : "")\(minutes / 60)°\(twoDigits(minutes % 60))′"
     }
 
     /// Signed latitude or speed: `−1°02′10″`.

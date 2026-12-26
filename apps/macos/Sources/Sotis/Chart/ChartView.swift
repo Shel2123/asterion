@@ -1,61 +1,46 @@
 import EngineBindings
 import SwiftUI
 
+/// Everything about a chart on one screen, like the horary profile of Sotis.
 struct ChartView: View {
     let model: AppModel
-    let client: Client
+    let tab: OpenChart
     let chart: Chart
-    @State private var table = ChartTable.positions
+    let events: [SignEvent]
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading) {
-                ChartHeader(model: model, client: client, chart: chart)
-                WheelView(chart: chart)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .padding()
-            .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
-            Divider()
-
-            VStack(spacing: 0) {
-                Picker("Таблица", selection: $table) {
-                    ForEach(ChartTable.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .padding()
-                switch table {
-                case .positions: PositionsTable(chart: chart)
-                case .aspects: AspectsTable(chart: chart)
-                case .dignities: DignitiesTable(chart: chart)
-                case .points: PointsTable(chart: chart)
-                case .place: PlaceTab(client: client, chart: chart)
+        HStack(alignment: .top, spacing: 10) {
+            ScrollView {
+                VStack(spacing: 10) {
+                    PositionsPanel(chart: chart)
+                    AspectPanel(chart: chart)
                 }
             }
-            // Five tab titles need this much.
-            .frame(width: 510)
+            .frame(width: 330)
+
+            VStack(spacing: 8) {
+                ChartNotes(model: model, tab: tab, chart: chart)
+                WheelView(chart: chart).frame(maxWidth: .infinity, maxHeight: .infinity)
+                DegreeRuler(chart: chart).frame(height: 92)
+            }
+            .frame(minWidth: 320, maxWidth: .infinity)
+
+            ScrollView {
+                VStack(spacing: 10) {
+                    DignitiesPanel(chart: chart)
+                    AntisciaPanel(chart: chart)
+                    PointsPanel(chart: chart)
+                }
+            }
+            .frame(width: 194)
+
+            EventsPanel(chart: chart, events: events, offset: offset, zone: tab.draft?.time.zone, engine: model.engine)
+                .frame(width: 296)
         }
-        .navigationTitle(client.name)
-        .toolbar {
-            Button("Изменить", systemImage: "pencil") { model.sheet = .edit(client) }
-                .help("Изменить данные и настройки карты")
-        }
+        .padding(10)
+        .scrollIndicators(.never)
+        .background(Palette.ring)
     }
-}
 
-enum ChartTable: CaseIterable, Identifiable {
-    case positions, aspects, dignities, points, place
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .positions: "Планеты"
-        case .aspects: "Аспекты"
-        case .dignities: "Достоинства"
-        case .points: "Точки"
-        case .place: "Место"
-        }
-    }
+    private var offset: Int32 { tab.draft?.time.offsetSeconds ?? 0 }
 }

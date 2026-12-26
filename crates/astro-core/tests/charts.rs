@@ -2,8 +2,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use astro_core::{
-    Body, Chart, ChartInput, Ephemeris, EphemerisError, HouseSystem, LilithKind, Motion, NodeKind,
-    OrbRule, PairMember, PartKind, Settings, Zodiac, calculate, separation, test_aspect,
+    Body, Chart, ChartInput, Dignity, Ephemeris, EphemerisError, EventKind, HouseSystem,
+    LilithKind, Motion, NodeKind, OrbRule, PairMember, PartKind, Settings, Zodiac, calculate,
+    separation, sign_events, test_aspect,
 };
 use serde_json::Value;
 
@@ -356,4 +357,238 @@ fn parallel_charts_with_different_settings_do_not_mix() {
             });
         }
     });
+}
+
+/// The aspect table of the same Sotis screen: rows are cusps I to XII, columns are the bodies in
+/// the order of `Body`.
+#[test]
+fn aspects_to_cusps_match_the_sotis_screen() {
+    let expected: [[i32; 14]; 12] = [
+        [-1, -1, -1, -1, 90, 100, 120, 180, 120, 60, -1, -1, -1, -1],
+        [-1, -1, -1, 60, 120, -1, -1, -1, -1, -1, -1, -1, 0, -1],
+        [60, 135, 60, -1, -1, -1, 36, 90, -1, -1, -1, -1, -1, -1],
+        [-1, -1, -1, 144, 150, 135, 0, -1, -1, -1, -1, -1, 90, 40],
+        [120, 72, -1, -1, 120, -1, -1, -1, -1, 90, 72, -1, -1, -1],
+        [-1, 60, 144, -1, -1, 90, 45, -1, -1, 108, 90, 90, -1, 0],
+        [-1, -1, -1, -1, 90, 80, 60, 0, 60, 120, -1, -1, -1, -1],
+        [-1, -1, -1, 120, 60, -1, -1, 40, -1, -1, -1, -1, 180, -1],
+        [120, 45, 120, -1, -1, -1, 144, 90, 150, 150, -1, -1, -1, -1],
+        [-1, -1, -1, 36, -1, 45, 180, -1, -1, -1, -1, -1, 90, -1],
+        [60, -1, -1, -1, 60, -1, -1, -1, -1, 90, -1, 72, -1, -1],
+        [40, 120, 36, -1, 72, 90, 135, -1, -1, 72, 90, 90, -1, 180],
+    ];
+    let chart = photo_chart(&Settings::default());
+    for (row, angles) in expected.iter().enumerate() {
+        let cusp = PairMember::Cusp(row as u8 + 1);
+        for (position, &angle) in chart.positions.iter().zip(angles) {
+            let found = chart
+                .aspects
+                .iter()
+                .find(|a| a.first == PairMember::Body(position.body) && a.second == cusp)
+                .map_or(-1, |a| a.angle as i32);
+            assert_eq!(found, angle, "{:?} to cusp {}", position.body, row + 1);
+        }
+    }
+}
+
+#[test]
+fn dignities_and_stars_match_the_sotis_screen() {
+    let chart = photo_chart(&Settings::default());
+    let held: Vec<_> = chart
+        .dignities
+        .iter()
+        .map(|row| row.held.as_slice())
+        .collect();
+    let expected: [&[Dignity]; 7] = [
+        &[],
+        &[Dignity::Domicile],
+        &[Dignity::Detriment],
+        &[Dignity::Term, Dignity::Detriment],
+        &[],
+        &[Dignity::Triplicity],
+        &[Dignity::Fall],
+    ];
+    assert_eq!(held, expected);
+    let stars = [
+        "26°32 Tau",
+        "0°21 Gem",
+        "10°09 Gem",
+        "0°12 Vir",
+        "10°18 Lib",
+        "24°12 Lib",
+        "10°07 Sag",
+    ];
+    for (star, text) in chart.stars.iter().zip(stars) {
+        assert_near(&star.name, star.longitude, dms(text), ARC_MINUTE);
+    }
+}
+
+/// "Events within the sign" from the same screen, in the local time of the chart (UTC+3).
+#[test]
+fn sign_events_match_the_sotis_screen() {
+    use Body::*;
+    let aspect = |other, other_retrograde, angle| EventKind::Aspect {
+        other,
+        other_retrograde,
+        angle,
+    };
+    // Year, month and day, time, planet, event. Sotis shows two things differently:
+    // the Moon enters Cancer "28.11.2026", which is its previous passage through the sign, and
+    // the turn of Mars is listed three times within two days.
+    let expected = [
+        ((2026, 2, 14), (4, 26, 11), Saturn, EventKind::Enters),
+        ((2026, 6, 30), (7, 57, 28), Jupiter, EventKind::Enters),
+        (
+            (2026, 7, 27),
+            (20, 34, 34),
+            Saturn,
+            EventKind::TurnsRetrograde,
+        ),
+        (
+            (2026, 9, 1),
+            (0, 19, 55),
+            Jupiter,
+            aspect(Saturn, true, 120.0),
+        ),
+        ((2026, 11, 26), (2, 21, 13), Mars, EventKind::Enters),
+        ((2026, 12, 4), (10, 58, 43), Venus, EventKind::Enters),
+        ((2026, 12, 6), (11, 21, 27), Mercury, EventKind::Enters),
+        (
+            (2026, 12, 9),
+            (16, 29, 46),
+            Mercury,
+            aspect(Mars, false, 90.0),
+        ),
+        ((2026, 12, 11), (1, 37, 51), Saturn, EventKind::TurnsDirect),
+        (
+            (2026, 12, 11),
+            (16, 14, 21),
+            Mercury,
+            aspect(Saturn, false, 120.0),
+        ),
+        (
+            (2026, 12, 12),
+            (12, 12, 40),
+            Venus,
+            aspect(Mars, false, 60.0),
+        ),
+        (
+            (2026, 12, 12),
+            (23, 47, 54),
+            Jupiter,
+            EventKind::TurnsRetrograde,
+        ),
+        ((2026, 12, 21), (23, 42, 49), Sun, EventKind::Enters),
+        (
+            (2026, 12, 23),
+            (20, 51, 10),
+            Mercury,
+            aspect(Jupiter, true, 120.0),
+        ),
+        ((2026, 12, 24), (1, 10, 16), Moon, EventKind::Enters),
+        ((2026, 12, 24), (5, 23, 16), Moon, aspect(Sun, false, 180.0)),
+        (
+            (2026, 12, 24),
+            (13, 25, 38),
+            Moon,
+            aspect(Saturn, false, 90.0),
+        ),
+        (
+            (2026, 12, 24),
+            (14, 12, 37),
+            Moon,
+            aspect(Mars, false, 60.0),
+        ),
+        (
+            (2026, 12, 25),
+            (3, 32, 2),
+            Moon,
+            aspect(Venus, false, 120.0),
+        ),
+        ((2026, 12, 25), (21, 10, 43), Mercury, EventKind::Leaves),
+        ((2026, 12, 25), (23, 20, 48), Moon, EventKind::Leaves),
+        (
+            (2026, 12, 30),
+            (2, 20, 30),
+            Sun,
+            aspect(Saturn, false, 90.0),
+        ),
+        (
+            (2026, 12, 31),
+            (14, 56, 10),
+            Sun,
+            aspect(Mars, false, 120.0),
+        ),
+        (
+            (2027, 1, 3),
+            (20, 47, 42),
+            Venus,
+            aspect(Jupiter, true, 90.0),
+        ),
+        ((2027, 1, 7), (11, 53, 43), Venus, EventKind::Leaves),
+        ((2027, 1, 10), (1, 22, 39), Mars, EventKind::TurnsRetrograde),
+        ((2027, 1, 20), (10, 22, 43), Sun, EventKind::Leaves),
+        ((2027, 2, 21), (17, 17, 30), Mars, EventKind::Leaves),
+        (
+            (2027, 4, 3),
+            (14, 46, 31),
+            Saturn,
+            aspect(Jupiter, true, 120.0),
+        ),
+        ((2027, 4, 12), (2, 5, 0), Jupiter, EventKind::TurnsDirect),
+    ];
+    let settings = Settings::default();
+    let chart = photo_chart(&settings);
+    let events = sign_events(&ephemeris(), chart.input, &settings).unwrap();
+    assert!(events.len() > expected.len());
+    for (event, ((year, month, day), (h, m, s), body, kind)) in events.iter().zip(expected) {
+        assert_eq!(
+            (event.body, event.kind),
+            (body, kind),
+            "{day}.{month}.{year}"
+        );
+        // Fliegel and Van Flandern.
+        let a = (month - 14) / 12;
+        let noon = (1461 * (year + 4800 + a)) / 4 + (367 * (month - 2 - 12 * a)) / 12
+            - (3 * ((year + 4900 + a) / 100)) / 4
+            + day
+            - 32075;
+        let jd = f64::from(noon) - 0.5 + f64::from(h * 3600 + m * 60 + s - 3 * 3600) / 86400.0;
+        let days = (event.jd_ut - jd).abs();
+        match kind {
+            EventKind::Aspect { .. } => {
+                assert!(
+                    days * 1440.0 < 1.0,
+                    "{body:?} {kind:?} {day}.{month}: {days} days off"
+                );
+            }
+            // Sotis stops its search within a minute of arc from the border of the sign.
+            EventKind::Enters | EventKind::Leaves => {
+                let speed = match body {
+                    Moon => 14.0,
+                    Mercury => 1.6,
+                    Venus => 1.2,
+                    Sun => 1.02,
+                    Mars => 0.5,
+                    Jupiter => 0.24,
+                    _ => 0.12,
+                };
+                assert!(
+                    days * speed < ARC_MINUTE,
+                    "{body:?} {day}.{month}: {days} days off"
+                );
+            }
+            // The longitude hardly changes near a turn, and the rotation of the Earth gives
+            // several turns within two days. Sotis may list another one of them.
+            EventKind::TurnsDirect | EventKind::TurnsRetrograde => {
+                assert!(
+                    days < 1.1,
+                    "{body:?} {kind:?} {day}.{month}: {days} days off"
+                );
+            }
+        }
+    }
+    // "нужно пройти" for the ninth and the last but one rows.
+    assert!((events[7].distance.unwrap() + 24.0 + 10.0 / 60.0).abs() < 0.03);
+    assert!((events[28].distance.unwrap() - 9.0 - 38.0 / 60.0).abs() < 0.03);
 }

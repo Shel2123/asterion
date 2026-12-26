@@ -118,7 +118,87 @@ pub fn civil_at(moment: Moment) -> Result<Civil, TimeError> {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimeUnit {
+    Second,
+    Minute,
+    Hour,
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
 impl Zones {
+    /// The clock of a place at an instant. Without a zone the offset stays as it is.
+    pub fn clock_at(
+        &self,
+        jd_ut: f64,
+        zone: Option<&str>,
+        offset_seconds: i32,
+    ) -> Result<(Civil, i32), TimeError> {
+        let offset_seconds = match zone {
+            Some(zone) => self.offset_at(zone, jd_ut)?,
+            None => offset_seconds,
+        };
+        let moment = Moment {
+            jd_ut,
+            offset_seconds,
+        };
+        Ok((civil_at(moment)?, offset_seconds))
+    }
+
+    /// Moves a local time. Seconds, minutes and hours are real time. Days and longer units keep
+    /// the clock reading, and a day that the month does not have becomes its last day.
+    pub fn shift(
+        &self,
+        local: Civil,
+        offset_seconds: i32,
+        zone: Option<&str>,
+        unit: TimeUnit,
+        amount: i32,
+    ) -> Result<(Civil, i32), TimeError> {
+        let seconds = match unit {
+            TimeUnit::Second => 1.0,
+            TimeUnit::Minute => 60.0,
+            TimeUnit::Hour => 3600.0,
+            _ => 0.0,
+        };
+        if seconds > 0.0 {
+            let jd = jd_of(local, offset_seconds)?.jd_ut + f64::from(amount) * seconds / 86400.0;
+            return self.clock_at(jd, zone, offset_seconds);
+        }
+        let span = match unit {
+            TimeUnit::Year => jiff::Span::new().try_years(amount),
+            TimeUnit::Month => jiff::Span::new().try_months(amount),
+            TimeUnit::Week => jiff::Span::new().try_weeks(amount),
+            _ => jiff::Span::new().try_days(amount),
+        }
+        .map_err(|_| TimeError::BadDate)?;
+        let moved = local
+            .to_jiff()?
+            .checked_add(span)
+            .map_err(|_| TimeError::BadDate)?;
+        let Some(zone) = zone else {
+            let moved = Civil {
+                year: moved.year(),
+                month: moved.month(),
+                day: moved.day(),
+                ..local
+            };
+            jd_of(moved, offset_seconds)?;
+            return Ok((moved, offset_seconds));
+        };
+        // A skipped hour moves forward and a repeated one takes the first of the two.
+        let zoned = self
+            .get(zone)?
+            .to_ambiguous_timestamp(moved)
+            .compatible()
+            .map_err(|_| TimeError::BadDate)?;
+        let jd = zoned.as_second() as f64 / 86400.0 + 2_440_587.5;
+        self.clock_at(jd, Some(zone), offset_seconds)
+    }
+
     pub fn resolve(&self, zone: &str, local: Civil) -> Result<LocalResolution, TimeError> {
         let with = |offset: Offset| jd_of(local, offset.seconds());
         Ok(

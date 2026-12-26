@@ -48,6 +48,7 @@ final class RecordForm {
 
     @ObservationIgnored private let engine: Engine
 
+    /// Without a source the form is empty; a record without a usable time fills what it has.
     init(engine: Engine, client: Client?) throws {
         self.engine = engine
         settings = try client?.settings ?? engine.defaultSettings()
@@ -55,26 +56,54 @@ final class RecordForm {
         name = client.name
         sex = client.sex
         comment = client.comment
-        if let local = client.local {
-            date = TimeText.date(local)
-            time = TimeText.time(local)
+        show(client.local)
+        if let place = client.place { show(place) }
+        if let offset = client.offsetSeconds { show(offset: offset, zone: client.zone) }
+    }
+
+    init(engine: Engine, draft: ClientDraft) {
+        self.engine = engine
+        settings = draft.settings
+        name = draft.name
+        sex = draft.sex
+        comment = draft.comment
+        show(draft.time.local)
+        show(draft.place)
+        show(offset: draft.time.offsetSeconds, zone: draft.time.zone)
+    }
+
+    private func show(_ local: Civil?) {
+        guard let local else { return }
+        date = TimeText.date(local)
+        time = TimeText.time(local)
+    }
+
+    private func show(_ place: Place) {
+        placeName = place.name
+        latitude = Coordinate.text(place.latitude, .latitude)
+        longitude = Coordinate.text(place.longitude, .longitude)
+        savedPlace = (latitude, longitude, place)
+    }
+
+    private func show(offset saved: Int32, zone: String?) {
+        offset = saved
+        resolution = .unique(saved)
+        if let zone {
+            zoneName = zone
+            mode = zone == zoneByPlace ? .byPlace : .named
+        } else {
+            fixedOffset = TimeText.offset(saved)
+            mode = .fixed
         }
-        if let place = client.place {
-            placeName = place.name
-            latitude = Coordinate.text(place.latitude, .latitude)
-            longitude = Coordinate.text(place.longitude, .longitude)
-            savedPlace = (latitude, longitude, place)
-        }
-        if let saved = client.offsetSeconds {
-            offset = saved
-            resolution = .unique(saved)
-            if let zone = client.zone {
-                zoneName = zone
-                mode = zone == zoneByPlace ? .byPlace : .named
-            } else {
-                fixedOffset = TimeText.offset(saved)
-                mode = .fixed
-            }
+    }
+
+    /// Today and now by the clock of the chosen place.
+    func setNow() {
+        guard let zone else { return }
+        let jd = Date.now.timeIntervalSince1970 / 86400 + 2_440_587.5
+        if let now = try? engine.timeAt(jdUt: jd, zone: zone) {
+            show(now.local)
+            refresh()
         }
     }
 
