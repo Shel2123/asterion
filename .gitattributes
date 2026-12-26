@@ -1,0 +1,2 @@
+crates/swe-sys/vendor/** -text
+data/** -text
