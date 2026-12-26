@@ -79,6 +79,18 @@ tasks:
     cmds:
       - open {{.APP}}
 
+  mac:install:
+    desc: Build the app and put it into /Applications
+    deps: [mac:build]
+    preconditions:
+      - sh: "! pgrep -f '^/Applications/Sotis.app/' >/dev/null"
+        msg: Close Sotis first
+    cmds:
+      # The old copy goes away only when the new one is complete.
+      - rm -rf /Applications/.Sotis.new.app && ditto {{.APP}} /Applications/.Sotis.new.app
+      - codesign --verify --deep --strict /Applications/.Sotis.new.app
+      - rm -rf /Applications/Sotis.app && mv /Applications/.Sotis.new.app /Applications/Sotis.app
+
   mac:shots:
     desc: Draw every screen with fictional records into build/shots
     deps: [bindings]
