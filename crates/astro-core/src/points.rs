@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Body, Position, norm360};
+use crate::{Body, Chart, Position, norm360};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PartKind {
@@ -29,6 +29,14 @@ pub struct FixedStar {
 pub fn is_day(ascendant: f64, sun: f64) -> bool {
     let from_descendant = norm360(sun - (ascendant + 178.0));
     from_descendant > 0.0 && from_descendant < 184.0
+}
+
+/// Parts counted from another cusp instead of the ascendant, 1..=12. The descendant and the tenth
+/// cusp move along with it; day and night do not.
+pub fn parts_from_cusp(chart: &Chart, first_cusp: u8) -> Vec<Part> {
+    let mut cusps = chart.houses.cusps;
+    cusps.rotate_left(usize::from(first_cusp.clamp(1, 12)) - 1);
+    parts(&chart.positions, &cusps, chart.is_day)
 }
 
 pub(crate) fn parts(positions: &[Position], cusps: &[f64; 12], day: bool) -> Vec<Part> {

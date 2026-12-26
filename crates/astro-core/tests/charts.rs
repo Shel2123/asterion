@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use astro_core::{
-    Body, Chart, ChartInput, Dignity, Ephemeris, EphemerisError, EventKind, HouseSystem,
-    LilithKind, Motion, NodeKind, OrbRule, PairMember, PartKind, Settings, Zodiac, calculate,
-    separation, sign_events, test_aspect,
+    Body, Chart, ChartInput, Dignity, Ephemeris, EphemerisError, EventKind, HoraryAnalysis,
+    HoraryLine, HouseSystem, LilithKind, Motion, NodeKind, OrbRule, PairMember, PartKind, Settings,
+    Zodiac, calculate, horary_analysis, parts_from_cusp, separation, sign_events, test_aspect,
 };
 use serde_json::Value;
 
@@ -430,6 +430,7 @@ fn sign_events_match_the_sotis_screen() {
     let aspect = |other, other_retrograde, angle| EventKind::Aspect {
         other,
         other_retrograde,
+        other_speed: 0.0,
         angle,
     };
     // Year, month and day, time, planet, event. Sotis shows two things differently:
@@ -542,11 +543,11 @@ fn sign_events_match_the_sotis_screen() {
     let events = sign_events(&ephemeris(), chart.input, &settings).unwrap();
     assert!(events.len() > expected.len());
     for (event, ((year, month, day), (h, m, s), body, kind)) in events.iter().zip(expected) {
-        assert_eq!(
-            (event.body, event.kind),
-            (body, kind),
-            "{day}.{month}.{year}"
-        );
+        let mut found = event.kind;
+        if let EventKind::Aspect { other_speed, .. } = &mut found {
+            *other_speed = 0.0;
+        }
+        assert_eq!((event.body, found), (body, kind), "{day}.{month}.{year}");
         // Fliegel and Van Flandern.
         let a = (month - 14) / 12;
         let noon = (1461 * (year + 4800 + a)) / 4 + (367 * (month - 2 - 12 * a)) / 12
@@ -591,4 +592,127 @@ fn sign_events_match_the_sotis_screen() {
     // "нужно пройти" for the ninth and the last but one rows.
     assert!((events[7].distance.unwrap() + 24.0 + 10.0 / 60.0).abs() < 0.03);
     assert!((events[28].distance.unwrap() - 9.0 - 38.0 / 60.0).abs() < 0.03);
+}
+
+fn analysis(first: Body, second: Body) -> (HoraryAnalysis, Vec<String>) {
+    let chart = photo_chart(&Settings::default());
+    let result = horary_analysis(&ephemeris(), &chart, first, second).unwrap();
+    let text = result
+        .lines
+        .iter()
+        .map(|line| match line {
+            HoraryLine::Event(e) => match e.kind {
+                EventKind::Aspect { other, angle, .. } => format!("{:?} {angle} {other:?}", e.body),
+                kind => format!("{:?} {kind:?}", e.body),
+            },
+            line => format!("{line:?}"),
+        })
+        .collect();
+    (result, text)
+}
+
+/// Worked out by hand from the events and the dignity table of the Sotis screen and from the
+/// rules in docs/stage-2-findings.md.
+#[test]
+fn passage_of_light_in_the_chart_of_the_sotis_screen() {
+    use Body::*;
+    assert_eq!(analysis(Sun, Saturn).1, ["Sun 90 Saturn"]);
+
+    let (result, lines) = analysis(Mars, Saturn);
+    assert_eq!(
+        lines,
+        [
+            "Sun 90 Saturn",
+            "Sun 120 Mars",
+            "Translation { planet: Sun, possible_prohibition: [] }",
+        ]
+    );
+    assert_eq!(result.first_in_second, []);
+    assert_eq!(result.second_in_first, [Dignity::Domicile, Dignity::Face]);
+
+    // Mercury has left Jupiter, Venus goes to it. The degree of the Moon lies between them.
+    assert_eq!(
+        analysis(Mercury, Venus).1,
+        [
+            "Mercury 120 Jupiter",
+            "Venus 90 Jupiter",
+            "Collection { planet: Jupiter, possible_prohibition: [Moon] }",
+        ]
+    );
+
+    let (result, lines) = analysis(Sun, Moon);
+    assert!(result.long_term && lines.is_empty());
+    assert_eq!(analysis(Mars, Jupiter).1, ["Turn(Mars)"]);
+    assert_eq!(analysis(Jupiter, Mars).1, ["Turn(Jupiter)"]);
+    assert_eq!(analysis(Sun, Mars).0.first_in_second, [Dignity::Exaltation]);
+}
+
+#[test]
+fn antiscia_are_geocentric_as_on_the_sotis_screen() {
+    let chart = photo_chart(&Settings::default());
+    // The screen drops seconds and shows 10°54′. Our Moon is 13″ behind the one of Sotis.
+    let moon = chart.position(Body::Moon).unwrap();
+    assert_near(
+        "Moon",
+        moon.antiscion,
+        dms("10°54'30 Gem"),
+        1.5 * ARC_MINUTE,
+    );
+    assert!(separation(moon.antiscion, 180.0 - moon.longitude) > 0.4);
+}
+
+#[test]
+fn parts_follow_the_chosen_cusp() {
+    let chart = photo_chart(&Settings::default());
+    assert_eq!(parts_from_cusp(&chart, 1), chart.parts);
+    let cusps = chart.houses.cusps;
+    let lon = |b| chart.position(b).unwrap().longitude;
+    let expected = [
+        (
+            PartKind::Fortune,
+            cusps[4] + lon(Body::Moon) - lon(Body::Sun),
+        ),
+        (PartKind::Marriage, cusps[4] + cusps[10] - lon(Body::Venus)),
+        (
+            PartKind::Vocation,
+            cusps[1] + lon(Body::Moon) - lon(Body::Sun),
+        ),
+        // The chart stays a night one.
+        (
+            PartKind::Fame,
+            cusps[4] - lon(Body::Jupiter) + lon(Body::Sun),
+        ),
+    ];
+    let parts = parts_from_cusp(&chart, 5);
+    for (kind, longitude) in expected {
+        let part = parts.iter().find(|p| p.kind == kind).unwrap();
+        assert_near(&format!("{kind:?}"), part.longitude, longitude, 1e-9);
+    }
+}
+
+#[test]
+fn a_planet_is_stationary_within_three_minutes_of_its_turn() {
+    let settings = Settings::default();
+    let mut input = photo_chart(&settings).input;
+    let turn = sign_events(&ephemeris(), input, &settings)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.body == Body::Mars && e.kind == EventKind::TurnsRetrograde)
+        .unwrap()
+        .jd_ut;
+    let mut mars = |days: f64| {
+        input.jd_ut = turn + days;
+        let chart = calculate(&ephemeris(), input, &settings).unwrap();
+        *chart.position(Body::Mars).unwrap()
+    };
+    let station = mars(0.0);
+    assert!(station.stationary);
+    for days in [-9.0, -5.0, -3.0, -1.0, 1.0, 3.0, 5.0, 9.0] {
+        let p = mars(days);
+        let distance = separation(p.longitude, station.longitude);
+        // The turn seen from the place differs a little from the geocentric one.
+        if (distance - 0.05).abs() > 0.01 {
+            assert_eq!(p.stationary, distance < 0.05, "{days} days, {distance}°");
+        }
+    }
 }

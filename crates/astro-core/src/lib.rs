@@ -5,15 +5,18 @@ mod aspects;
 mod dignity;
 mod ephemeris;
 mod events;
+mod horary;
 mod points;
 mod settings;
+mod stations;
 
 pub use angle::{norm360, separation};
 pub use aspects::{Aspect, Motion, PairMember, pair_orbs, test_aspect};
 pub use dignity::{Dignities, Dignity, dignities};
 pub use ephemeris::{Ephemeris, EphemerisError};
 pub use events::{EventKind, SignEvent, sign_events};
-pub use points::{FixedStar, Part, PartKind, is_day};
+pub use horary::{HoraryAnalysis, HoraryLine, horary_analysis};
+pub use points::{FixedStar, Part, PartKind, is_day, parts_from_cusp};
 pub use settings::{
     AspectOrbs, HouseSystem, LilithKind, NodeKind, ORB_SLOTS, OrbRule, OrbScheme, Settings, Zodiac,
 };
@@ -69,8 +72,11 @@ pub struct Position {
     pub speed: f64,
     /// 1..=12.
     pub house: u8,
-    /// Reflection across the 0° Cancer – 0° Capricorn axis.
+    /// Reflection across the 0° Cancer – 0° Capricorn axis. For the planets it is taken from the
+    /// centre of the Earth whatever the settings are, as in Sotis.
     pub antiscion: f64,
+    /// Within 3′ of the place where the planet turns.
+    pub stationary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,11 +148,13 @@ pub fn calculate(
         speed: aspects::CUSP_SPEED + fortune_sign * (positions[1].speed - positions[0].speed),
         house: 0,
         antiscion: 0.0,
+        stationary: false,
     });
     for p in &mut positions {
         p.house = raw.houses.house_of(p.longitude);
         p.antiscion = norm360(180.0 - p.longitude);
     }
+    stations::complete(ephemeris, input, settings, &mut positions)?;
 
     Ok(Chart {
         aspects: aspects::find(&positions, &raw.houses.cusps, settings),

@@ -56,7 +56,7 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    /// Longitude and speed of one of the seven classical planets.
+    /// Longitude and speed of a planet, from the Sun to Pluto.
     pub fn longitude(&self, body: Body, jd_ut: f64) -> Result<(f64, f64), EphemerisError> {
         let id = match body {
             Body::Sun => swe::SE_SUN,
@@ -66,6 +66,9 @@ impl Session {
             Body::Mars => swe::SE_MARS,
             Body::Jupiter => swe::SE_JUPITER,
             Body::Saturn => swe::SE_SATURN,
+            Body::Uranus => swe::SE_URANUS,
+            Body::Neptune => swe::SE_NEPTUNE,
+            Body::Pluto => swe::SE_PLUTO,
             _ => return Err(EphemerisError::BadInput),
         };
         let p = Ephemeris::body(jd_ut, body, id, self.flags)?;
@@ -258,6 +261,7 @@ impl Ephemeris {
             speed: xx[3],
             house: 0,
             antiscion: 0.0,
+            stationary: false,
         })
     }
 

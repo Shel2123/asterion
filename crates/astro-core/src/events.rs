@@ -18,6 +18,8 @@ pub enum EventKind {
     Aspect {
         other: Body,
         other_retrograde: bool,
+        /// Degrees per day.
+        other_speed: f64,
         angle: f64,
     },
 }
@@ -28,6 +30,8 @@ pub struct SignEvent {
     /// The faster planet of an aspect.
     pub body: Body,
     pub retrograde: bool,
+    /// Degrees per day at that moment.
+    pub speed: f64,
     pub kind: EventKind,
     /// Longitude of `body` at that moment.
     pub longitude: f64,
@@ -168,6 +172,7 @@ pub fn sign_events(
                 jd_ut,
                 body: stay.body,
                 retrograde: speed < 0.0,
+                speed,
                 kind,
                 longitude,
                 distance: Some(difference(longitude, stay.now)),
@@ -180,16 +185,18 @@ pub fn sign_events(
         let retrograde = |jd| Ok(session.longitude(stay.body, jd)?.1 < 0.0);
         for jd_ut in real_turns(&changes(from, to, step(stay.body), retrograde)?) {
             let before = retrograde(jd_ut - 2.0 * PRECISION_DAYS)?;
+            let (longitude, speed) = session.longitude(stay.body, jd_ut)?;
             events.push(SignEvent {
                 jd_ut,
                 body: stay.body,
                 retrograde: !before,
+                speed,
                 kind: if before {
                     EventKind::TurnsDirect
                 } else {
                     EventKind::TurnsRetrograde
                 },
-                longitude: session.longitude(stay.body, jd_ut)?.0,
+                longitude,
                 distance: None,
             });
         }
@@ -223,9 +230,11 @@ pub fn sign_events(
                     jd_ut,
                     body,
                     retrograde: at.1 < 0.0,
+                    speed: at.1,
                     kind: EventKind::Aspect {
                         other,
                         other_retrograde: other_at.1 < 0.0,
+                        other_speed: other_at.1,
                         angle,
                     },
                     longitude: at.0,
