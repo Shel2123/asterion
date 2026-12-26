@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/swe-sys", "crates/astro-core", "crates/geo-time", "crates/ffi"]
+members = ["crates/swe-sys", "crates/astro-core", "crates/geo-time", "crates/storage", "crates/ffi"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ license = "AGPL-3.0-only"
 [workspace.dependencies]
 swe-sys = { path = "crates/swe-sys" }
 astro-core = { path = "crates/astro-core" }
+storage = { path = "crates/storage" }
 geo-time = { path = "crates/geo-time" }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
