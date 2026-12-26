@@ -33,6 +33,8 @@ tasks:
 
   engine:check-windows:
     desc: Compile the engine for Windows without running it
+    env:
+      XWIN_SDK_VERSION: 10.0.22621
     cmds:
       - cargo xwin check --workspace --target x86_64-pc-windows-msvc
 

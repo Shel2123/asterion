@@ -1,0 +1,17 @@
+[package]
+name = "geo-time"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-fat", "tzdb-bundle-always"] }
+jiff-tzdb = "1.0.0"
+rusqlite.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tzf-rs = { version = "2.3.1", default-features = false, features = ["bundled"] }
+unicode-normalization = "0.1"
+
+[lints]
+workspace = true
