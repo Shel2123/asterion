@@ -164,9 +164,9 @@ struct WheelPainter {
             context.draw(
                 number("\(ZodiacDegree(position.longitude).ordinal)", 0.038).foregroundStyle(Palette.ink),
                 at: CGPoint(x: side, y: spot.y - radius * 0.03))
-            if position.isRetrograde {
+            if !position.motionMark.isEmpty {
                 context.draw(
-                    number("R", 0.032, .bold).foregroundStyle(Palette.hard),
+                    number(position.motionMark, 0.032, .bold).foregroundStyle(Palette.hard),
                     at: CGPoint(x: side, y: spot.y + radius * 0.022))
             }
         }

@@ -54,7 +54,7 @@ struct ReviewView: View {
     private func reload() {
         model.perform {
             try model.reload()
-            records = try model.reviewRecords()
+            records = model.reviewRecords()
         }
         if !records.contains(where: { $0.id == selection }) { selection = records.first?.id }
     }

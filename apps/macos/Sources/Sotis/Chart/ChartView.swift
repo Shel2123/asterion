@@ -34,13 +34,11 @@ struct ChartView: View {
             }
             .frame(width: 194)
 
-            EventsPanel(chart: chart, events: events, offset: offset, zone: tab.draft?.time.zone, engine: model.engine)
+            EventsPanel(chart: chart, events: events, clock: EventClock(model.engine, tab, chart))
                 .frame(width: 296)
         }
         .padding(10)
         .scrollIndicators(.never)
         .background(Palette.ring)
     }
-
-    private var offset: Int32 { tab.draft?.time.offsetSeconds ?? 0 }
 }

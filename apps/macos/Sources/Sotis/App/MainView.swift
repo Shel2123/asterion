@@ -37,6 +37,7 @@ struct MainView: View {
             case .edit(let tab): EditorView(model: model, target: .chart(tab))
             case .newRecord: EditorView(model: model, target: .newRecord)
             case .editRecord(let client): EditorView(model: model, target: .record(client))
+            case .export: ExportView(model: model)
             case .review(let id): ReviewView(model: model, first: id)
             case .aspects(let chart): InfoSheet(title: "Список аспектов") { AspectsTable(chart: chart) }
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
@@ -70,6 +71,9 @@ struct MainView: View {
             Button("Изменить карту", systemImage: "pencil") { model.active.map { model.sheet = .edit($0) } }
                 .help("Изменить карту, ⌘E")
                 .disabled(model.active == nil)
+            Button("Анализ хорара", systemImage: "scope") { openWindow(id: "horary") }
+                .help("Анализ хорара, ⇧⌘H")
+                .disabled(model.active?.chart == nil)
             Button("Записать в базу", systemImage: "square.and.arrow.down") {
                 model.active.map(model.writeToDatabase)
             }

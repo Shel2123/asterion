@@ -49,7 +49,7 @@ struct ReviewDetail: View {
     private func load() {
         model.perform {
             versions = try model.engine.sourceVersions(clientId: client.id)
-            group = try model.reviewRecords().filter { $0.timeStatus == .offsetLost }
+            group = model.reviewRecords().filter { $0.timeStatus == .offsetLost }
         }
     }
 

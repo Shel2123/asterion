@@ -35,6 +35,30 @@ struct ScreenshotTests {
         try await shoot(DetailsForm(tab: tab), CGSize(width: 520, height: 820), "details", in: folder)
         try await shoot(
             EditorView(model: model, target: .chart(tab)), CGSize(width: 640, height: 700), "editor", in: folder)
+        UserDefaults.standard.set("57", forKey: "significators")
+        defer { UserDefaults.standard.removeObject(forKey: "significators") }
+        try await shoot(HoraryView(model: model), CGSize(width: 620, height: 640), "horary", in: folder)
+        try await shoot(
+            AddonsView(engine: model.engine, chart: chart), CGSize(width: 620, height: 600), "addons", in: folder)
+        model.criteria.request.conditions = [
+            .inSign(object: .body(.sun), signs: Data([9]), absent: false),
+            .aspect(first: .body(.sun), second: .body(.moon), angles: [120, 180], orb: 12, absent: true),
+        ]
+        await model.criteria.run(in: model.collections)
+        try await shoot(
+            SearchView(model: model, search: model.criteria), CGSize(width: 860, height: 640), "search", in: folder)
+        for kind in ConditionDraft.Kind.allCases {
+            try await shoot(
+                ConditionEditor(draft: ConditionDraft(kind)) { _ in }, CGSize(width: 420, height: 380),
+                "condition-\(kind)", in: folder)
+        }
+        try await shoot(ExportView(model: model), CGSize(width: 440, height: 460), "export", in: folder)
+        for (index, tab) in model.tabs.enumerated() {
+            guard case .ready(let chart, let events) = tab.state else { continue }
+            let report = ReportPages(engine: model.engine, tab: tab, chart: chart, events: events, equalHouses: true)
+            try ReportRenderer.pdf(report).write(to: folder.appending(path: "report-\(index).pdf"))
+            try ReportRenderer.picture(report).write(to: folder.appending(path: "picture-\(index).png"))
+        }
         let form = try RecordForm(engine: model.engine, client: nil)
         try await shoot(
             Form { CityField(engine: model.engine, form: form) }.formStyle(.grouped)
@@ -47,7 +71,7 @@ struct ScreenshotTests {
         try await shoot(
             CalculationForm(settings: .constant(client.settings)), CGSize(width: 640, height: 700), "settings",
             in: folder)
-        for client in try model.reviewRecords() where [.offsetLost, .conflict].contains(client.timeStatus) {
+        for client in model.reviewRecords() where [.offsetLost, .conflict].contains(client.timeStatus) {
             try await shoot(
                 ReviewView(model: model, first: client.id), CGSize(width: 860, height: 600),
                 "review-\(client.id)", in: folder)

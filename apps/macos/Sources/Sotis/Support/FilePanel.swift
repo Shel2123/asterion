@@ -1,0 +1,18 @@
+import AppKit
+import UniformTypeIdentifiers
+
+extension UTType {
+    static let sdb = UTType(filenameExtension: "sdb") ?? .data
+}
+
+@MainActor
+enum FilePanel {
+    /// Names come from records, so characters that a file name cannot hold are replaced.
+    static func save(_ name: String, as type: UTType) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        let clean = name.replacing(/[\/:\\]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+        panel.nameFieldStringValue = clean.isEmpty ? "Sotis" : String(clean.prefix(120))
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}

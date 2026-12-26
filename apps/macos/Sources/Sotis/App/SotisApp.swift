@@ -24,6 +24,16 @@ struct SotisApp: App {
         }
         .defaultSize(width: 1040, height: 640)
 
+        Window("Анализ хорара", id: "horary") {
+            if case .success(let model) = state.result { HoraryView(model: model) }
+        }
+        .defaultSize(width: 620, height: 640)
+
+        Window("Поиск по критериям", id: "search") {
+            if case .success(let model) = state.result { SearchView(model: model, search: model.criteria) }
+        }
+        .defaultSize(width: 860, height: 640)
+
         SwiftUI.Settings {
             if case .success(let model) = state.result { PreferencesView(engine: model.engine) }
         }

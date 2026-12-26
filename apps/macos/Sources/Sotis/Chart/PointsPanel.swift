@@ -6,14 +6,18 @@ struct PointsPanel: View {
 
     var body: some View {
         Panel(title: "Звёзды и точки") {
-            Text("Точки").font(.system(size: 11)).foregroundStyle(.secondary)
-            grid(chart.parts.map { ($0.kind.title, $0.longitude) })
-            Text("Звёзды").font(.system(size: 11)).foregroundStyle(.secondary)
-            grid(chart.stars.map { ($0.name, $0.longitude) })
+            LongitudeTable(title: "Точки", rows: chart.parts.map { ($0.kind.title, $0.longitude) })
+            LongitudeTable(title: "Звёзды", rows: chart.stars.map { ($0.name, $0.longitude) })
         }
     }
+}
 
-    private func grid(_ rows: [(String, Double)]) -> some View {
+struct LongitudeTable: View {
+    let title: String
+    let rows: [(String, Double)]
+
+    var body: some View {
+        Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
         Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 1) {
             ForEach(rows, id: \.0) { name, longitude in
                 GridRow {

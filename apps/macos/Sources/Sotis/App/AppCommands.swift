@@ -16,6 +16,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("База данных") { openWindow(id: "database") }
                 .keyboardShortcut("b")
+            Button("Поиск по критериям…") { openWindow(id: "search") }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
             Button("Изменить карту…") { model.active.map { model.sheet = .edit($0) } }
                 .keyboardShortcut("e")
                 .disabled(model.active == nil)
@@ -34,11 +36,23 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .importExport) {
             Button("Импорт базы Sotis…", action: importSotis)
                 .keyboardShortcut("i")
+            Button("Экспорт в .sdb…") { model.sheet = .export }
             Button("Проверка времени…") { model.sheet = .review(nil) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
             Divider()
             Button("Сохранить копию данных…", action: backup)
             Button("Восстановить из копии…", action: restore)
+        }
+        CommandGroup(replacing: .printItem) {
+            Button("Печать…") { model.printChart() }
+                .keyboardShortcut("p")
+                .disabled(model.active?.chart == nil)
+            Button("Сохранить PDF…") { model.savePDF() }
+                .disabled(model.active?.chart == nil)
+            Button("Сохранить рисунок…") { model.savePicture() }
+                .disabled(model.active?.chart == nil)
+            Button("Копировать рисунок") { model.copyPicture() }
+                .disabled(model.active?.chart == nil)
         }
         CommandGroup(before: .toolbar) {
             Toggle("Равные дома на круге", isOn: $equalHouses)
@@ -56,6 +70,9 @@ struct AppCommands: Commands {
             }
         }
         CommandMenu("Анализ") {
+            Button("Анализ хорара") { openWindow(id: "horary") }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+                .disabled(model.active?.chart == nil)
             Button("Список аспектов") { model.active?.chart.map { model.sheet = .aspects($0) } }
                 .disabled(model.active?.chart == nil)
             Button("Данные и расчёт карты") { model.active.map { model.sheet = .details($0) } }
@@ -65,7 +82,7 @@ struct AppCommands: Commands {
 
     private func importSotis() {
         let panel = NSOpenPanel()
-        panel.message = "Выберите Sotis.db. Файл только читается и не изменяется."
+        panel.message = "Выберите Sotis.db или файл .sdb. Файл только читается и не изменяется."
         panel.prompt = "Импортировать"
         if panel.runModal() == .OK, let file = panel.url {
             Task { await model.importSotis(file) }

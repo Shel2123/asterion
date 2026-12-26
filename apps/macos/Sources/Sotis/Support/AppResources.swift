@@ -1,6 +1,10 @@
 import Foundation
 
 enum AppResources {
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "для проверки"
+    }
+
     /// Inside the installed app the data is in Resources; `swift test` points at the repository.
     static var dataDirectory: URL {
         if let path = ProcessInfo.processInfo.environment["SOTIS_DATA_DIR"] {

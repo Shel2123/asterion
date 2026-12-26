@@ -29,7 +29,7 @@ struct DegreeRuler: View {
                 let places = positions.map { $0.longitude.truncatingRemainder(dividingBy: 30) / 30 * width }
                 let shown = WheelLayout.spread(places, gap: 22, length: width)
                 for (p, place) in zip(positions, shown) {
-                    let mark = p.isRetrograde ? Text(" R").font(.system(size: 8)).foregroundStyle(Palette.hard) : Text("")
+                    let mark = !p.motionMark.isEmpty ? Text(" \(p.motionMark)").font(.system(size: 8)).foregroundStyle(Palette.hard) : Text("")
                     context.draw(
                         Text("\(Glyph.planet(p.body, size: 20))\(mark)").foregroundStyle(Palette.ink),
                         at: CGPoint(x: inset + place, y: planetY))

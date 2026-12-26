@@ -12,7 +12,7 @@ struct PositionsPanel: View {
                     ForEach(chart.positions, id: \.body) { position in
                         GridRow {
                             Glyph.planet(position.body, size: 18)
-                            Text(position.isRetrograde ? "R" : "")
+                            Text(position.motionMark)
                                 .font(.system(size: 10, weight: .bold)).foregroundStyle(Palette.hard)
                             degree(position.longitude)
                         }
@@ -56,6 +56,12 @@ struct PositionsPanel: View {
             lines.append("Скорость \(Degrees.signed(p.speed)) в сутки")
             lines.append("Широта \(Degrees.signed(p.latitude))")
         }
+        if p.stationary { lines.append("Стоит: до места разворота меньше 3′") }
         return lines.joined(separator: "\n")
     }
+}
+
+extension Position {
+    /// "R" for a retrograde planet and "S" for one near its turn, as in Sotis.
+    var motionMark: String { (isRetrograde ? "R" : "") + (stationary ? "S" : "") }
 }

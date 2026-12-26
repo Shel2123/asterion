@@ -1,5 +1,5 @@
+import AppKit
 import EngineBindings
-import Foundation
 import Observation
 
 @MainActor @Observable
@@ -10,6 +10,7 @@ final class AppModel {
         case newRecord
         case editRecord(Client)
         case review(Int64?)
+        case export
         case aspects(Chart)
         case details(OpenChart)
 
@@ -20,6 +21,7 @@ final class AppModel {
             case .newRecord: "new record"
             case .editRecord(let client): "record \(client.id)"
             case .review: "review"
+            case .export: "export"
             case .aspects: "aspects"
             case .details(let tab): "details \(tab.id)"
             }
@@ -28,7 +30,8 @@ final class AppModel {
 
     let engine: Engine
     private(set) var collections: [Collection] = []
-    private(set) var clients: [Client] = []
+    /// Records of every database.
+    private(set) var everything: [Client] = []
     private(set) var tabs: [OpenChart] = []
     var activeID: UUID? {
         didSet { if oldValue != activeID { keepTabs() } }
@@ -38,7 +41,7 @@ final class AppModel {
     private(set) var isBusy = false
 
     var collectionID: Int64 = 0 {
-        didSet { if oldValue != collectionID { perform { try reloadClients() } } }
+        didSet { if oldValue != collectionID && selected?.collectionId != collectionID { selection = nil } }
     }
     /// The row chosen in the database window.
     var selection: Int64?
@@ -52,8 +55,15 @@ final class AppModel {
     /// Nil in tests: nothing is kept between launches.
     @ObservationIgnored private let tabsFile: URL?
 
-    init(engine: Engine, tabsFile: URL? = nil) throws {
+    let criteria: SearchModel
+    @ObservationIgnored let pasteboard: NSPasteboard
+
+    init(engine: Engine, tabsFile: URL? = nil, pasteboard: NSPasteboard = .general) throws {
         self.engine = engine
+        self.pasteboard = pasteboard
+        criteria = SearchModel(
+            engine: engine,
+            file: tabsFile?.deletingLastPathComponent().appending(path: "Последний запрос.json"))
         self.tabsFile = tabsFile
         // Read before `reload`, which writes the list of open tabs.
         let list = tabsFile.map(OpenChartList.read)
@@ -71,14 +81,25 @@ final class AppModel {
     }
 
     var active: OpenChart? { tabs.first { $0.id == activeID } }
-    var selected: Client? { clients.first { $0.id == selection } }
+    var selected: Client? { everything.first { $0.id == selection } }
+    /// Records of the chosen database.
+    var clients: [Client] { everything.filter { $0.collectionId == collectionID } }
+    var collection: Collection? { collections.first { $0.id == collectionID } }
 
+    /// The search looks into every database, as in Sotis.
     var nodes: [RecordNode] {
-        search.isEmpty ? RecordNode.tree(clients) : RecordNode.search(clients, search)
+        search.isEmpty
+            ? RecordNode.tree(clients, byDate: collection?.sortsByDate ?? false)
+            : RecordNode.search(everything, search)
     }
 
+    func name(ofCollection id: Int64) -> String { collections.first { $0.id == id }?.name ?? "" }
+
     /// New records go into the selected folder.
-    private var targetFolder: Int64? { selected.flatMap { $0.isFolder ? $0.id : $0.parentId } }
+    private var targetFolder: Int64? {
+        guard let selected, selected.collectionId == collectionID else { return nil }
+        return selected.isFolder ? selected.id : selected.parentId
+    }
 
     /// Runs an action of the user; a failure is always shown.
     @discardableResult
@@ -102,14 +123,13 @@ final class AppModel {
     }
 
     private func reloadClients() throws {
-        clients = try engine.clients(collectionId: collectionID)
+        everything = try collections.flatMap { try engine.clients(collectionId: $0.id) }
         if selected == nil { selection = nil }
-        reviewCount = try reviewRecords().count
+        reviewCount = reviewRecords().count
     }
 
-    func reviewRecords() throws -> [Client] {
-        try collections.flatMap { try engine.clients(collectionId: $0.id) }
-            .filter { !$0.isFolder && ($0.pending > 0 || $0.timeStatus.needsAnswer) }
+    func reviewRecords() -> [Client] {
+        everything.filter { !$0.isFolder && ($0.pending > 0 || $0.timeStatus.needsAnswer) }
     }
 
     // MARK: Open charts
@@ -125,7 +145,7 @@ final class AppModel {
                 // The first calculation writes the ephemeris version into the record.
                 let updated = try engine.client(id: client.id)
                 tab.client = updated
-                if let index = clients.firstIndex(where: { $0.id == updated.id }) { clients[index] = updated }
+                if let index = everything.firstIndex(where: { $0.id == updated.id }) { everything[index] = updated }
             } else {
                 tab.state = .blocked
                 return
@@ -326,13 +346,6 @@ final class AppModel {
         }
     }
 
-    func move(_ id: Int64, to folder: Int64?) {
-        perform {
-            try engine.moveClient(id: id, parentId: folder)
-            try reload()
-        }
-    }
-
     func delete(_ id: Int64) {
         perform {
             try engine.deleteClient(id: id)
@@ -358,7 +371,7 @@ final class AppModel {
     // MARK: Files
 
     /// Long work leaves the main thread; the engine locks its own state.
-    private func inBackground<T: Sendable>(
+    func inBackground<T: Sendable>(
         _ work: @escaping @Sendable (Engine) throws -> T
     ) async throws -> T {
         isBusy = true
