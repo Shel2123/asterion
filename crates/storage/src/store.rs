@@ -7,12 +7,12 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use crate::queries::{self as q, GetClientRow, GetVersionRow};
 use crate::sotis::SotisRecord;
 use crate::{
-    Client, ClientDraft, ClientId, Collection, Place, Sex, SourceTime, SourceVersion, StoreError,
-    TimeChoice, TimeStatus, VersionState,
+    Client, ClientDraft, ClientId, Collection, Place, RecordFilter, Sex, SourceTime, SourceVersion,
+    StoreError, TimeChoice, TimeStatus, VersionState,
 };
 
 pub(crate) const APPLICATION_ID: i32 = 0x534F_5449; // "SOTI"
-pub(crate) const SCHEMA_VERSION: i32 = 1;
+pub(crate) const SCHEMA_VERSION: i32 = 2;
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_SETTINGS: &str = "default_settings";
 
@@ -31,25 +31,35 @@ pub(crate) fn pragma(db: &Connection, name: &str) -> Result<i32, StoreError> {
     Ok(db.pragma_query_value(None, name, |r| r.get(0))?)
 }
 
+/// Creates the tables or brings them from an older version, all or nothing.
+pub(crate) fn update_schema(db: &mut Connection) -> Result<(), StoreError> {
+    let version = pragma(db, "user_version")?;
+    if version > SCHEMA_VERSION {
+        return Err(StoreError::TooNew);
+    }
+    if version == SCHEMA_VERSION {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Exclusive)?;
+    if version < 1 {
+        tx.execute_batch(include_str!("schema.sql"))?;
+        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        q::AddCollection::builder()
+            .name("Мои клиенты")
+            .build()
+            .execute(&tx)?;
+    }
+    tx.execute_batch(include_str!("schema_2.sql"))?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    tx.commit()?;
+    Ok(())
+}
+
 impl Store {
     pub fn open(file: &Path) -> Result<Self, StoreError> {
         let mut db = Connection::open(file)?;
         configure(&db)?;
-        let version = pragma(&db, "user_version")?;
-        if version > SCHEMA_VERSION {
-            return Err(StoreError::TooNew);
-        }
-        if version == 0 {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Exclusive)?;
-            tx.execute_batch(include_str!("schema.sql"))?;
-            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            q::AddCollection::builder()
-                .name("Мои клиенты")
-                .build()
-                .execute(&tx)?;
-            tx.commit()?;
-        }
+        update_schema(&mut db)?;
         Ok(Self { db })
     }
 
@@ -82,6 +92,7 @@ impl Store {
                 id: r.id,
                 name: r.name,
                 count: r.client_count as u32,
+                sorts_by_date: r.sort_by_date,
             })
             .collect())
     }
@@ -119,6 +130,20 @@ impl Store {
         // SQLite ignores case only for ASCII, so names are sorted here.
         clients.sort_by_cached_key(|c| (c.name.to_lowercase(), c.id));
         Ok(clients)
+    }
+
+    /// Records with a moment that fit the filter, database by database.
+    pub fn filter(&self, filter: &RecordFilter) -> Result<Vec<Client>, StoreError> {
+        let comment = filter.comment.trim().to_lowercase();
+        let mut found = Vec::new();
+        for id in &filter.collections {
+            found.extend(self.clients(*id)?.into_iter().filter(|c| {
+                c.jd_ut.is_some()
+                    && (filter.sexes.is_empty() || filter.sexes.contains(&c.sex))
+                    && c.comment.to_lowercase().contains(&comment)
+            }));
+        }
+        Ok(found)
     }
 
     pub fn client(&self, id: ClientId) -> Result<Client, StoreError> {
@@ -241,24 +266,6 @@ impl Store {
             .id(id)
             .build()
             .execute(&self.db)?)
-    }
-
-    pub fn move_client(
-        &mut self,
-        id: ClientId,
-        parent_id: Option<ClientId>,
-    ) -> Result<(), StoreError> {
-        let tx = self.write()?;
-        let client = read_client(&tx, id)?;
-        check_parent(&tx, client.collection_id, parent_id, Some(id))?;
-        q::SetParent::builder()
-            .parent_id(parent_id)
-            .id(id)
-            .build()
-            .execute(&tx)?;
-        q::MarkEdited::builder().id(id).build().execute(&tx)?;
-        tx.commit()?;
-        Ok(())
     }
 
     /// Hides a record; its children move one level up. Imported records stay known, so a repeated
@@ -390,7 +397,7 @@ impl Store {
     }
 }
 
-fn one(changed: usize) -> Result<(), StoreError> {
+pub(crate) fn one(changed: usize) -> Result<(), StoreError> {
     if changed == 1 {
         Ok(())
     } else {
@@ -443,7 +450,7 @@ fn check_draft(draft: &ClientDraft) -> Result<f64, StoreError> {
     Ok(jd_of(local, offset_seconds)?.jd_ut)
 }
 
-fn check_parent(
+pub(crate) fn check_parent(
     db: &Connection,
     collection_id: i64,
     parent_id: Option<ClientId>,
@@ -588,11 +595,12 @@ fn into_client(db: &Connection, r: GetClientRow) -> Result<Client, StoreError> {
         engine_version: r.engine_version,
         ephemeris_version: r.ephemeris_version,
         from_sotis: r.source_db.is_some(),
+        sorts_by_date: r.sort_by_date,
         pending: pending as u32,
     })
 }
 
-fn read_client(db: &Connection, id: ClientId) -> Result<Client, StoreError> {
+pub(crate) fn read_client(db: &Connection, id: ClientId) -> Result<Client, StoreError> {
     let row = q::GetClient::builder().id(id).build().query_opt(db)?;
     into_client(db, row.ok_or(StoreError::NotFound)?)
 }

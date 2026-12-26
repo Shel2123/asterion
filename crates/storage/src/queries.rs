@@ -139,6 +139,7 @@ impl<'a> SetSettingBuilder<'a, (&'a str, &'a str)> {
 pub struct ListCollectionsRow {
     pub id: i64,
     pub name: String,
+    pub sort_by_date: bool,
     pub client_count: i64,
 }
 impl ListCollectionsRow {
@@ -146,17 +147,18 @@ impl ListCollectionsRow {
         Ok(Self {
             id: row.get(0)?,
             name: row.get(1)?,
-            client_count: row.get(2)?,
+            sort_by_date: row.get(2)?,
+            client_count: row.get(3)?,
         })
     }
 }
 pub struct ListCollections;
 impl ListCollections {
-    pub const QUERY: &'static str = r"SELECT collection.id, collection.name, count(client.id) AS client_count
+    pub const QUERY: &'static str = r"SELECT collection.id, collection.name, collection.sort_by_date, count(client.id) AS client_count
 FROM collection
 LEFT JOIN client ON client.collection_id = collection.id
   AND client.deleted = 0 AND client.is_folder = 0
-GROUP BY collection.id, collection.name
+GROUP BY collection.id, collection.name, collection.sort_by_date
 ORDER BY collection.id";
     pub fn query_str(&self) -> &str {
         Self::QUERY
@@ -483,6 +485,8 @@ pub struct ListClientsRow {
     pub source_record: Option<String>,
     pub user_edited: bool,
     pub deleted: bool,
+    pub sort_by_date: bool,
+    pub exchange_id: Option<String>,
 }
 impl ListClientsRow {
     pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
@@ -510,6 +514,8 @@ impl ListClientsRow {
             source_record: row.get(20)?,
             user_edited: row.get(21)?,
             deleted: row.get(22)?,
+            sort_by_date: row.get(23)?,
+            exchange_id: row.get(24)?,
         })
     }
 }
@@ -517,7 +523,7 @@ pub struct ListClients {
     collection_id: i64,
 }
 impl ListClients {
-    pub const QUERY: &'static str = r"SELECT id, collection_id, parent_id, is_folder, name, sex, comment, local_time, zone, offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version, engine_version, ephemeris_version, source_db, source_record, user_edited, deleted FROM client WHERE collection_id = ? AND deleted = 0";
+    pub const QUERY: &'static str = r"SELECT id, collection_id, parent_id, is_folder, name, sex, comment, local_time, zone, offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version, engine_version, ephemeris_version, source_db, source_record, user_edited, deleted, sort_by_date, exchange_id FROM client WHERE collection_id = ? AND deleted = 0";
     pub fn query_str(&self) -> &str {
         Self::QUERY
     }
@@ -593,6 +599,8 @@ pub struct GetClientRow {
     pub source_record: Option<String>,
     pub user_edited: bool,
     pub deleted: bool,
+    pub sort_by_date: bool,
+    pub exchange_id: Option<String>,
 }
 impl GetClientRow {
     pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
@@ -620,6 +628,8 @@ impl GetClientRow {
             source_record: row.get(20)?,
             user_edited: row.get(21)?,
             deleted: row.get(22)?,
+            sort_by_date: row.get(23)?,
+            exchange_id: row.get(24)?,
         })
     }
 }
@@ -627,7 +637,7 @@ pub struct GetClient {
     id: i64,
 }
 impl GetClient {
-    pub const QUERY: &'static str = r"SELECT id, collection_id, parent_id, is_folder, name, sex, comment, local_time, zone, offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version, engine_version, ephemeris_version, source_db, source_record, user_edited, deleted FROM client WHERE id = ? AND deleted = 0";
+    pub const QUERY: &'static str = r"SELECT id, collection_id, parent_id, is_folder, name, sex, comment, local_time, zone, offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version, engine_version, ephemeris_version, source_db, source_record, user_edited, deleted, sort_by_date, exchange_id FROM client WHERE id = ? AND deleted = 0";
     pub fn query_str(&self) -> &str {
         Self::QUERY
     }
@@ -3315,6 +3325,979 @@ impl<'a> SetParentBuilder<'a, (Option<i64>, i64)> {
         SetParent { parent_id, id }
     }
 }
+pub struct SetCollection {
+    collection_id: i64,
+    id: i64,
+}
+impl SetCollection {
+    pub const QUERY: &'static str = r"UPDATE client SET collection_id = ?1 WHERE id = ?2";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl SetCollection {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.collection_id, self.id)
+    }
+}
+impl SetCollection {
+    pub const fn builder() -> SetCollectionBuilder<'static, ((), ())> {
+        SetCollectionBuilder {
+            fields: ((), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct SetCollectionBuilder<'a, Fields = ((), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, __Id> SetCollectionBuilder<'a, ((), __Id)> {
+    pub fn collection_id(
+        self,
+        collection_id: i64,
+    ) -> SetCollectionBuilder<'a, (i64, __Id)> {
+        let ((), id) = self.fields;
+        let _phantom = self._phantom;
+        SetCollectionBuilder {
+            fields: (collection_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a, __CollectionId> SetCollectionBuilder<'a, (__CollectionId, ())> {
+    pub fn id(self, id: i64) -> SetCollectionBuilder<'a, (__CollectionId, i64)> {
+        let (collection_id, ()) = self.fields;
+        let _phantom = self._phantom;
+        SetCollectionBuilder {
+            fields: (collection_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a> SetCollectionBuilder<'a, (i64, i64)> {
+    pub fn build(self) -> SetCollection {
+        let (collection_id, id) = self.fields;
+        SetCollection { collection_id, id }
+    }
+}
+pub struct ListFamilyRow {
+    pub id: i64,
+    pub collection_id: i64,
+    pub parent_id: Option<i64>,
+    pub is_folder: bool,
+    pub name: String,
+    pub sex: crate::Sex,
+    pub comment: String,
+    pub local_time: Option<String>,
+    pub zone: Option<String>,
+    pub offset_seconds: Option<i64>,
+    pub jd_ut: Option<f64>,
+    pub time_status: crate::TimeStatus,
+    pub place: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub settings: String,
+    pub tzdb_version: String,
+    pub engine_version: String,
+    pub ephemeris_version: String,
+    pub source_db: Option<String>,
+    pub source_record: Option<String>,
+    pub user_edited: bool,
+    pub deleted: bool,
+    pub sort_by_date: bool,
+    pub exchange_id: Option<String>,
+}
+impl ListFamilyRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            collection_id: row.get(1)?,
+            parent_id: row.get(2)?,
+            is_folder: row.get(3)?,
+            name: row.get(4)?,
+            sex: row.get(5)?,
+            comment: row.get(6)?,
+            local_time: row.get(7)?,
+            zone: row.get(8)?,
+            offset_seconds: row.get(9)?,
+            jd_ut: row.get(10)?,
+            time_status: row.get(11)?,
+            place: row.get(12)?,
+            latitude: row.get(13)?,
+            longitude: row.get(14)?,
+            settings: row.get(15)?,
+            tzdb_version: row.get(16)?,
+            engine_version: row.get(17)?,
+            ephemeris_version: row.get(18)?,
+            source_db: row.get(19)?,
+            source_record: row.get(20)?,
+            user_edited: row.get(21)?,
+            deleted: row.get(22)?,
+            sort_by_date: row.get(23)?,
+            exchange_id: row.get(24)?,
+        })
+    }
+}
+/// A record with everything inside it, hidden records too.
+pub struct ListFamily {
+    root: i64,
+}
+impl ListFamily {
+    pub const QUERY: &'static str = r"WITH RECURSIVE family(id) AS (
+  SELECT client.id FROM client WHERE client.id = ?1
+  UNION
+  SELECT child.id FROM client AS child JOIN family ON child.parent_id = family.id
+)
+SELECT client.id, client.collection_id, client.parent_id, client.is_folder, client.name, client.sex, client.comment, client.local_time, client.zone, client.offset_seconds, client.jd_ut, client.time_status, client.place, client.latitude, client.longitude, client.settings, client.tzdb_version, client.engine_version, client.ephemeris_version, client.source_db, client.source_record, client.user_edited, client.deleted, client.sort_by_date, client.exchange_id FROM client JOIN family ON client.id = family.id ORDER BY client.id";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl ListFamily {
+    pub fn query_many(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<Vec<ListFamilyRow>> {
+        self.prepare(client)?
+            .query_map(self.as_params(), ListFamilyRow::from_row)?
+            .collect()
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.root,)
+    }
+}
+impl ListFamily {
+    pub const fn builder() -> ListFamilyBuilder<'static, ((),)> {
+        ListFamilyBuilder {
+            fields: ((),),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct ListFamilyBuilder<'a, Fields = ((),)> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> ListFamilyBuilder<'a, ((),)> {
+    pub fn root(self, root: i64) -> ListFamilyBuilder<'a, (i64,)> {
+        let ((),) = self.fields;
+        let _phantom = self._phantom;
+        ListFamilyBuilder {
+            fields: (root,),
+            _phantom,
+        }
+    }
+}
+impl<'a> ListFamilyBuilder<'a, (i64,)> {
+    pub fn build(self) -> ListFamily {
+        let (root,) = self.fields;
+        ListFamily { root }
+    }
+}
+/// The copy is a record of its own: the key of the import stays with the original.
+pub struct CopyClient {
+    collection_id: i64,
+    parent_id: Option<i64>,
+    id: i64,
+}
+impl CopyClient {
+    pub const QUERY: &'static str = r"INSERT INTO client(collection_id, parent_id, is_folder, name, sex, comment, local_time, zone,
+  offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version,
+  engine_version, ephemeris_version, user_edited, sort_by_date)
+SELECT ?1, ?2, is_folder, name, sex, comment, local_time,
+  zone, offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version,
+  engine_version, ephemeris_version, 1, sort_by_date
+FROM client WHERE client.id = ?3";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl CopyClient {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.collection_id, self.parent_id, self.id)
+    }
+}
+impl CopyClient {
+    pub const fn builder() -> CopyClientBuilder<'static, ((), (), ())> {
+        CopyClientBuilder {
+            fields: ((), (), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct CopyClientBuilder<'a, Fields = ((), (), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, __ParentId, __Id> CopyClientBuilder<'a, ((), __ParentId, __Id)> {
+    pub fn collection_id(
+        self,
+        collection_id: i64,
+    ) -> CopyClientBuilder<'a, (i64, __ParentId, __Id)> {
+        let ((), parent_id, id) = self.fields;
+        let _phantom = self._phantom;
+        CopyClientBuilder {
+            fields: (collection_id, parent_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a, __CollectionId, __Id> CopyClientBuilder<'a, (__CollectionId, (), __Id)> {
+    pub fn parent_id(
+        self,
+        parent_id: Option<i64>,
+    ) -> CopyClientBuilder<'a, (__CollectionId, Option<i64>, __Id)> {
+        let (collection_id, (), id) = self.fields;
+        let _phantom = self._phantom;
+        CopyClientBuilder {
+            fields: (collection_id, parent_id, id),
+            _phantom,
+        }
+    }
+}
+impl<
+    'a,
+    __CollectionId,
+    __ParentId,
+> CopyClientBuilder<'a, (__CollectionId, __ParentId, ())> {
+    pub fn id(
+        self,
+        id: i64,
+    ) -> CopyClientBuilder<'a, (__CollectionId, __ParentId, i64)> {
+        let (collection_id, parent_id, ()) = self.fields;
+        let _phantom = self._phantom;
+        CopyClientBuilder {
+            fields: (collection_id, parent_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a> CopyClientBuilder<'a, (i64, Option<i64>, i64)> {
+    pub fn build(self) -> CopyClient {
+        let (collection_id, parent_id, id) = self.fields;
+        CopyClient {
+            collection_id,
+            parent_id,
+            id,
+        }
+    }
+}
+pub struct CopyVersions {
+    copy: i64,
+    original: i64,
+}
+impl CopyVersions {
+    pub const QUERY: &'static str = r"INSERT INTO source_version(client_id, file, state, time_confirmed, name, sex, comment, place,
+  jd, gmt, latitude, longitude, parent)
+SELECT ?1, file, state, time_confirmed, name, sex, comment, place,
+  jd, gmt, latitude, longitude, parent
+FROM source_version WHERE source_version.client_id = ?2 ORDER BY source_version.id";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl CopyVersions {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.copy, self.original)
+    }
+}
+impl CopyVersions {
+    pub const fn builder() -> CopyVersionsBuilder<'static, ((), ())> {
+        CopyVersionsBuilder {
+            fields: ((), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct CopyVersionsBuilder<'a, Fields = ((), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, __Original> CopyVersionsBuilder<'a, ((), __Original)> {
+    pub fn copy(self, copy: i64) -> CopyVersionsBuilder<'a, (i64, __Original)> {
+        let ((), original) = self.fields;
+        let _phantom = self._phantom;
+        CopyVersionsBuilder {
+            fields: (copy, original),
+            _phantom,
+        }
+    }
+}
+impl<'a, __Copy> CopyVersionsBuilder<'a, (__Copy, ())> {
+    pub fn original(self, original: i64) -> CopyVersionsBuilder<'a, (__Copy, i64)> {
+        let (copy, ()) = self.fields;
+        let _phantom = self._phantom;
+        CopyVersionsBuilder {
+            fields: (copy, original),
+            _phantom,
+        }
+    }
+}
+impl<'a> CopyVersionsBuilder<'a, (i64, i64)> {
+    pub fn build(self) -> CopyVersions {
+        let (copy, original) = self.fields;
+        CopyVersions { copy, original }
+    }
+}
+pub struct SortClient {
+    by_date: i64,
+    id: i64,
+}
+impl SortClient {
+    pub const QUERY: &'static str = r"UPDATE client SET sort_by_date = ?1 WHERE id = ?2";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl SortClient {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.by_date, self.id)
+    }
+}
+impl SortClient {
+    pub const fn builder() -> SortClientBuilder<'static, ((), ())> {
+        SortClientBuilder {
+            fields: ((), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct SortClientBuilder<'a, Fields = ((), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, __Id> SortClientBuilder<'a, ((), __Id)> {
+    pub fn by_date(self, by_date: i64) -> SortClientBuilder<'a, (i64, __Id)> {
+        let ((), id) = self.fields;
+        let _phantom = self._phantom;
+        SortClientBuilder {
+            fields: (by_date, id),
+            _phantom,
+        }
+    }
+}
+impl<'a, __ByDate> SortClientBuilder<'a, (__ByDate, ())> {
+    pub fn id(self, id: i64) -> SortClientBuilder<'a, (__ByDate, i64)> {
+        let (by_date, ()) = self.fields;
+        let _phantom = self._phantom;
+        SortClientBuilder {
+            fields: (by_date, id),
+            _phantom,
+        }
+    }
+}
+impl<'a> SortClientBuilder<'a, (i64, i64)> {
+    pub fn build(self) -> SortClient {
+        let (by_date, id) = self.fields;
+        SortClient { by_date, id }
+    }
+}
+pub struct SortCollection {
+    by_date: i64,
+    id: i64,
+}
+impl SortCollection {
+    pub const QUERY: &'static str = r"UPDATE collection SET sort_by_date = ?1 WHERE id = ?2";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl SortCollection {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.by_date, self.id)
+    }
+}
+impl SortCollection {
+    pub const fn builder() -> SortCollectionBuilder<'static, ((), ())> {
+        SortCollectionBuilder {
+            fields: ((), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct SortCollectionBuilder<'a, Fields = ((), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, __Id> SortCollectionBuilder<'a, ((), __Id)> {
+    pub fn by_date(self, by_date: i64) -> SortCollectionBuilder<'a, (i64, __Id)> {
+        let ((), id) = self.fields;
+        let _phantom = self._phantom;
+        SortCollectionBuilder {
+            fields: (by_date, id),
+            _phantom,
+        }
+    }
+}
+impl<'a, __ByDate> SortCollectionBuilder<'a, (__ByDate, ())> {
+    pub fn id(self, id: i64) -> SortCollectionBuilder<'a, (__ByDate, i64)> {
+        let (by_date, ()) = self.fields;
+        let _phantom = self._phantom;
+        SortCollectionBuilder {
+            fields: (by_date, id),
+            _phantom,
+        }
+    }
+}
+impl<'a> SortCollectionBuilder<'a, (i64, i64)> {
+    pub fn build(self) -> SortCollection {
+        let (by_date, id) = self.fields;
+        SortCollection { by_date, id }
+    }
+}
+pub struct DeleteCollection {
+    id: i64,
+}
+impl DeleteCollection {
+    pub const QUERY: &'static str = r"DELETE FROM collection WHERE id = ?";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl DeleteCollection {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.id,)
+    }
+}
+impl DeleteCollection {
+    pub const fn builder() -> DeleteCollectionBuilder<'static, ((),)> {
+        DeleteCollectionBuilder {
+            fields: ((),),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct DeleteCollectionBuilder<'a, Fields = ((),)> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> DeleteCollectionBuilder<'a, ((),)> {
+    pub fn id(self, id: i64) -> DeleteCollectionBuilder<'a, (i64,)> {
+        let ((),) = self.fields;
+        let _phantom = self._phantom;
+        DeleteCollectionBuilder {
+            fields: (id,),
+            _phantom,
+        }
+    }
+}
+impl<'a> DeleteCollectionBuilder<'a, (i64,)> {
+    pub fn build(self) -> DeleteCollection {
+        let (id,) = self.fields;
+        DeleteCollection { id }
+    }
+}
+pub struct GetCollectionKeysRow {
+    pub name: String,
+    pub source_id: Option<String>,
+    pub exchange_id: Option<String>,
+}
+impl GetCollectionKeysRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            name: row.get(0)?,
+            source_id: row.get(1)?,
+            exchange_id: row.get(2)?,
+        })
+    }
+}
+pub struct GetCollectionKeys {
+    id: i64,
+}
+impl GetCollectionKeys {
+    pub const QUERY: &'static str = r"SELECT name, source_id, exchange_id FROM collection WHERE id = ?";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl GetCollectionKeys {
+    pub fn query_one(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<GetCollectionKeysRow> {
+        self.prepare(client)?.query_row(self.as_params(), GetCollectionKeysRow::from_row)
+    }
+    pub fn query_opt(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<Option<GetCollectionKeysRow>> {
+        self.prepare(client)?
+            .query_map(self.as_params(), GetCollectionKeysRow::from_row)?
+            .next()
+            .transpose()
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.id,)
+    }
+}
+impl GetCollectionKeys {
+    pub const fn builder() -> GetCollectionKeysBuilder<'static, ((),)> {
+        GetCollectionKeysBuilder {
+            fields: ((),),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct GetCollectionKeysBuilder<'a, Fields = ((),)> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> GetCollectionKeysBuilder<'a, ((),)> {
+    pub fn id(self, id: i64) -> GetCollectionKeysBuilder<'a, (i64,)> {
+        let ((),) = self.fields;
+        let _phantom = self._phantom;
+        GetCollectionKeysBuilder {
+            fields: (id,),
+            _phantom,
+        }
+    }
+}
+impl<'a> GetCollectionKeysBuilder<'a, (i64,)> {
+    pub fn build(self) -> GetCollectionKeys {
+        let (id,) = self.fields;
+        GetCollectionKeys { id }
+    }
+}
+pub struct SetCollectionExchange<'a> {
+    exchange_id: Option<&'a str>,
+    id: i64,
+}
+impl<'a> SetCollectionExchange<'a> {
+    pub const QUERY: &'static str = r"UPDATE collection SET exchange_id = ?1 WHERE id = ?2";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl<'a> SetCollectionExchange<'a> {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.exchange_id, self.id)
+    }
+}
+impl<'a> SetCollectionExchange<'a> {
+    pub const fn builder() -> SetCollectionExchangeBuilder<'a, ((), ())> {
+        SetCollectionExchangeBuilder {
+            fields: ((), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct SetCollectionExchangeBuilder<'a, Fields = ((), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, __Id> SetCollectionExchangeBuilder<'a, ((), __Id)> {
+    pub fn exchange_id(
+        self,
+        exchange_id: Option<&'a str>,
+    ) -> SetCollectionExchangeBuilder<'a, (Option<&'a str>, __Id)> {
+        let ((), id) = self.fields;
+        let _phantom = self._phantom;
+        SetCollectionExchangeBuilder {
+            fields: (exchange_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a, __ExchangeId> SetCollectionExchangeBuilder<'a, (__ExchangeId, ())> {
+    pub fn id(self, id: i64) -> SetCollectionExchangeBuilder<'a, (__ExchangeId, i64)> {
+        let (exchange_id, ()) = self.fields;
+        let _phantom = self._phantom;
+        SetCollectionExchangeBuilder {
+            fields: (exchange_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a> SetCollectionExchangeBuilder<'a, (Option<&'a str>, i64)> {
+    pub fn build(self) -> SetCollectionExchange<'a> {
+        let (exchange_id, id) = self.fields;
+        SetCollectionExchange {
+            exchange_id,
+            id,
+        }
+    }
+}
+pub struct SetClientExchange<'a> {
+    exchange_id: Option<&'a str>,
+    id: i64,
+}
+impl<'a> SetClientExchange<'a> {
+    pub const QUERY: &'static str = r"UPDATE client SET exchange_id = ?1 WHERE id = ?2";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl<'a> SetClientExchange<'a> {
+    pub fn execute(&self, client: &rusqlite::Connection) -> rusqlite::Result<usize> {
+        self.prepare(client)?.execute(self.as_params())
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.exchange_id, self.id)
+    }
+}
+impl<'a> SetClientExchange<'a> {
+    pub const fn builder() -> SetClientExchangeBuilder<'a, ((), ())> {
+        SetClientExchangeBuilder {
+            fields: ((), ()),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct SetClientExchangeBuilder<'a, Fields = ((), ())> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a, __Id> SetClientExchangeBuilder<'a, ((), __Id)> {
+    pub fn exchange_id(
+        self,
+        exchange_id: Option<&'a str>,
+    ) -> SetClientExchangeBuilder<'a, (Option<&'a str>, __Id)> {
+        let ((), id) = self.fields;
+        let _phantom = self._phantom;
+        SetClientExchangeBuilder {
+            fields: (exchange_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a, __ExchangeId> SetClientExchangeBuilder<'a, (__ExchangeId, ())> {
+    pub fn id(self, id: i64) -> SetClientExchangeBuilder<'a, (__ExchangeId, i64)> {
+        let (exchange_id, ()) = self.fields;
+        let _phantom = self._phantom;
+        SetClientExchangeBuilder {
+            fields: (exchange_id, id),
+            _phantom,
+        }
+    }
+}
+impl<'a> SetClientExchangeBuilder<'a, (Option<&'a str>, i64)> {
+    pub fn build(self) -> SetClientExchange<'a> {
+        let (exchange_id, id) = self.fields;
+        SetClientExchange {
+            exchange_id,
+            id,
+        }
+    }
+}
+pub struct FindSourceRecordRow {
+    pub id: i64,
+    pub deleted: bool,
+    pub collection_id: i64,
+}
+impl FindSourceRecordRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            deleted: row.get(1)?,
+            collection_id: row.get(2)?,
+        })
+    }
+}
+pub struct FindSourceRecord<'a> {
+    source_record: Option<&'a str>,
+}
+impl<'a> FindSourceRecord<'a> {
+    pub const QUERY: &'static str = r"SELECT id, deleted, collection_id FROM client WHERE source_record = ? ORDER BY id LIMIT 1";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl<'a> FindSourceRecord<'a> {
+    pub fn query_one(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<FindSourceRecordRow> {
+        self.prepare(client)?.query_row(self.as_params(), FindSourceRecordRow::from_row)
+    }
+    pub fn query_opt(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<Option<FindSourceRecordRow>> {
+        self.prepare(client)?
+            .query_map(self.as_params(), FindSourceRecordRow::from_row)?
+            .next()
+            .transpose()
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.source_record,)
+    }
+}
+impl<'a> FindSourceRecord<'a> {
+    pub const fn builder() -> FindSourceRecordBuilder<'a, ((),)> {
+        FindSourceRecordBuilder {
+            fields: ((),),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct FindSourceRecordBuilder<'a, Fields = ((),)> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> FindSourceRecordBuilder<'a, ((),)> {
+    pub fn source_record(
+        self,
+        source_record: Option<&'a str>,
+    ) -> FindSourceRecordBuilder<'a, (Option<&'a str>,)> {
+        let ((),) = self.fields;
+        let _phantom = self._phantom;
+        FindSourceRecordBuilder {
+            fields: (source_record,),
+            _phantom,
+        }
+    }
+}
+impl<'a> FindSourceRecordBuilder<'a, (Option<&'a str>,)> {
+    pub fn build(self) -> FindSourceRecord<'a> {
+        let (source_record,) = self.fields;
+        FindSourceRecord { source_record }
+    }
+}
+pub struct FindExchangedRow {
+    pub id: i64,
+    pub deleted: bool,
+    pub collection_id: i64,
+}
+impl FindExchangedRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: row.get(0)?,
+            deleted: row.get(1)?,
+            collection_id: row.get(2)?,
+        })
+    }
+}
+pub struct FindExchanged<'a> {
+    exchange_id: Option<&'a str>,
+}
+impl<'a> FindExchanged<'a> {
+    pub const QUERY: &'static str = r"SELECT id, deleted, collection_id FROM client WHERE exchange_id = ?";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl<'a> FindExchanged<'a> {
+    pub fn query_one(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<FindExchangedRow> {
+        self.prepare(client)?.query_row(self.as_params(), FindExchangedRow::from_row)
+    }
+    pub fn query_opt(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<Option<FindExchangedRow>> {
+        self.prepare(client)?
+            .query_map(self.as_params(), FindExchangedRow::from_row)?
+            .next()
+            .transpose()
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.exchange_id,)
+    }
+}
+impl<'a> FindExchanged<'a> {
+    pub const fn builder() -> FindExchangedBuilder<'a, ((),)> {
+        FindExchangedBuilder {
+            fields: ((),),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct FindExchangedBuilder<'a, Fields = ((),)> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> FindExchangedBuilder<'a, ((),)> {
+    pub fn exchange_id(
+        self,
+        exchange_id: Option<&'a str>,
+    ) -> FindExchangedBuilder<'a, (Option<&'a str>,)> {
+        let ((),) = self.fields;
+        let _phantom = self._phantom;
+        FindExchangedBuilder {
+            fields: (exchange_id,),
+            _phantom,
+        }
+    }
+}
+impl<'a> FindExchangedBuilder<'a, (Option<&'a str>,)> {
+    pub fn build(self) -> FindExchanged<'a> {
+        let (exchange_id,) = self.fields;
+        FindExchanged { exchange_id }
+    }
+}
+pub struct FindExchangedCollectionRow {
+    pub id: i64,
+}
+impl FindExchangedCollectionRow {
+    pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self { id: row.get(0)? })
+    }
+}
+pub struct FindExchangedCollection<'a> {
+    exchange_id: Option<&'a str>,
+}
+impl<'a> FindExchangedCollection<'a> {
+    pub const QUERY: &'static str = r"SELECT id FROM collection WHERE exchange_id = ?";
+    pub fn query_str(&self) -> &str {
+        Self::QUERY
+    }
+}
+impl<'a> FindExchangedCollection<'a> {
+    pub fn query_one(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<FindExchangedCollectionRow> {
+        self.prepare(client)?
+            .query_row(self.as_params(), FindExchangedCollectionRow::from_row)
+    }
+    pub fn query_opt(
+        &self,
+        client: &rusqlite::Connection,
+    ) -> rusqlite::Result<Option<FindExchangedCollectionRow>> {
+        self.prepare(client)?
+            .query_map(self.as_params(), FindExchangedCollectionRow::from_row)?
+            .next()
+            .transpose()
+    }
+    pub fn prepare<'conn>(
+        &self,
+        client: &'conn rusqlite::Connection,
+    ) -> rusqlite::Result<rusqlite::Statement<'conn>> {
+        client.prepare(self.query_str())
+    }
+    pub fn as_params(&self) -> impl rusqlite::Params {
+        (self.exchange_id,)
+    }
+}
+impl<'a> FindExchangedCollection<'a> {
+    pub const fn builder() -> FindExchangedCollectionBuilder<'a, ((),)> {
+        FindExchangedCollectionBuilder {
+            fields: ((),),
+            _phantom: std::marker::PhantomData,
+        }
+    }
+}
+pub struct FindExchangedCollectionBuilder<'a, Fields = ((),)> {
+    fields: Fields,
+    _phantom: std::marker::PhantomData<&'a ()>,
+}
+impl<'a> FindExchangedCollectionBuilder<'a, ((),)> {
+    pub fn exchange_id(
+        self,
+        exchange_id: Option<&'a str>,
+    ) -> FindExchangedCollectionBuilder<'a, (Option<&'a str>,)> {
+        let ((),) = self.fields;
+        let _phantom = self._phantom;
+        FindExchangedCollectionBuilder {
+            fields: (exchange_id,),
+            _phantom,
+        }
+    }
+}
+impl<'a> FindExchangedCollectionBuilder<'a, (Option<&'a str>,)> {
+    pub fn build(self) -> FindExchangedCollection<'a> {
+        let (exchange_id,) = self.fields;
+        FindExchangedCollection {
+            exchange_id,
+        }
+    }
+}
 pub struct MoveChildren {
     new_parent: Option<i64>,
     old_parent: Option<i64>,
@@ -3587,12 +4570,14 @@ impl<'a> SetEphemerisBuilder<'a, (&'a str, &'a str, i64)> {
 pub struct FindImportedRow {
     pub id: i64,
     pub deleted: bool,
+    pub collection_id: i64,
 }
 impl FindImportedRow {
     pub fn from_row(row: &rusqlite::Row) -> rusqlite::Result<Self> {
         Ok(Self {
             id: row.get(0)?,
             deleted: row.get(1)?,
+            collection_id: row.get(2)?,
         })
     }
 }
@@ -3601,7 +4586,7 @@ pub struct FindImported<'a> {
     source_record: Option<&'a str>,
 }
 impl<'a> FindImported<'a> {
-    pub const QUERY: &'static str = r"SELECT id, deleted FROM client WHERE source_db = ? AND source_record = ?";
+    pub const QUERY: &'static str = r"SELECT id, deleted, collection_id FROM client WHERE source_db = ? AND source_record = ?";
     pub fn query_str(&self) -> &str {
         Self::QUERY
     }

@@ -6,11 +6,11 @@ INSERT INTO app_setting(key, value) VALUES (?, ?)
 ON CONFLICT(key) DO UPDATE SET value = excluded.value;
 
 -- name: ListCollections :many
-SELECT collection.id, collection.name, count(client.id) AS client_count
+SELECT collection.id, collection.name, collection.sort_by_date, count(client.id) AS client_count
 FROM collection
 LEFT JOIN client ON client.collection_id = collection.id
   AND client.deleted = 0 AND client.is_folder = 0
-GROUP BY collection.id, collection.name
+GROUP BY collection.id, collection.name, collection.sort_by_date
 ORDER BY collection.id;
 
 -- name: AddCollection :exec
@@ -74,6 +74,62 @@ WHERE id = sqlc.arg(id);
 -- name: SetParent :exec
 UPDATE client SET parent_id = sqlc.arg(parent_id) WHERE id = sqlc.arg(id);
 
+-- name: SetCollection :exec
+UPDATE client SET collection_id = sqlc.arg(collection_id) WHERE id = sqlc.arg(id);
+
+-- name: ListFamily :many
+-- A record with everything inside it, hidden records too.
+WITH RECURSIVE family(id) AS (
+  SELECT client.id FROM client WHERE client.id = sqlc.arg(root)
+  UNION
+  SELECT child.id FROM client AS child JOIN family ON child.parent_id = family.id
+)
+SELECT client.* FROM client JOIN family ON client.id = family.id ORDER BY client.id;
+
+-- name: CopyClient :exec
+-- The copy is a record of its own: the key of the import stays with the original.
+INSERT INTO client(collection_id, parent_id, is_folder, name, sex, comment, local_time, zone,
+  offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version,
+  engine_version, ephemeris_version, user_edited, sort_by_date)
+SELECT sqlc.arg(collection_id), sqlc.arg(parent_id), is_folder, name, sex, comment, local_time,
+  zone, offset_seconds, jd_ut, time_status, place, latitude, longitude, settings, tzdb_version,
+  engine_version, ephemeris_version, 1, sort_by_date
+FROM client WHERE client.id = sqlc.arg(id);
+
+-- name: CopyVersions :exec
+INSERT INTO source_version(client_id, file, state, time_confirmed, name, sex, comment, place,
+  jd, gmt, latitude, longitude, parent)
+SELECT sqlc.arg(copy), file, state, time_confirmed, name, sex, comment, place,
+  jd, gmt, latitude, longitude, parent
+FROM source_version WHERE source_version.client_id = sqlc.arg(original) ORDER BY source_version.id;
+
+-- name: SortClient :exec
+UPDATE client SET sort_by_date = sqlc.arg(by_date) WHERE id = sqlc.arg(id);
+
+-- name: SortCollection :exec
+UPDATE collection SET sort_by_date = sqlc.arg(by_date) WHERE id = sqlc.arg(id);
+
+-- name: DeleteCollection :exec
+DELETE FROM collection WHERE id = ?;
+
+-- name: GetCollectionKeys :one
+SELECT name, source_id, exchange_id FROM collection WHERE id = ?;
+
+-- name: SetCollectionExchange :exec
+UPDATE collection SET exchange_id = sqlc.arg(exchange_id) WHERE id = sqlc.arg(id);
+
+-- name: SetClientExchange :exec
+UPDATE client SET exchange_id = sqlc.arg(exchange_id) WHERE id = sqlc.arg(id);
+
+-- name: FindSourceRecord :one
+SELECT id, deleted, collection_id FROM client WHERE source_record = ? ORDER BY id LIMIT 1;
+
+-- name: FindExchanged :one
+SELECT id, deleted, collection_id FROM client WHERE exchange_id = ?;
+
+-- name: FindExchangedCollection :one
+SELECT id FROM collection WHERE exchange_id = ?;
+
 -- name: MoveChildren :exec
 UPDATE client SET parent_id = sqlc.arg(new_parent) WHERE parent_id = sqlc.arg(old_parent);
 
@@ -89,7 +145,7 @@ UPDATE client SET ephemeris_version = sqlc.arg(ephemeris_version),
 WHERE id = sqlc.arg(id);
 
 -- name: FindImported :one
-SELECT id, deleted FROM client WHERE source_db = ? AND source_record = ?;
+SELECT id, deleted, collection_id FROM client WHERE source_db = ? AND source_record = ?;
 
 -- name: ListVersions :many
 SELECT * FROM source_version WHERE client_id = ? ORDER BY state <> 'accepted', id;

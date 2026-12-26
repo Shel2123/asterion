@@ -2,6 +2,7 @@
 
 mod angle;
 mod aspects;
+mod criteria;
 mod dignity;
 mod ephemeris;
 mod events;
@@ -12,6 +13,7 @@ mod stations;
 
 pub use angle::{norm360, separation};
 pub use aspects::{Aspect, Motion, PairMember, pair_orbs, test_aspect};
+pub use criteria::Condition;
 pub use dignity::{Dignities, Dignity, dignities};
 pub use ephemeris::{Ephemeris, EphemerisError};
 pub use events::{EventKind, SignEvent, sign_events};

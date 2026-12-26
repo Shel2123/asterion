@@ -711,11 +711,11 @@ fn folder_cannot_be_moved_into_itself() {
     let outer = b.store.add_folder(1, None, "Внешняя").unwrap();
     let inner = b.store.add_folder(1, Some(outer), "Внутренняя").unwrap();
     assert!(matches!(
-        b.store.move_client(outer, Some(inner)),
+        b.store.move_client(outer, 1, Some(inner)),
         Err(StoreError::BadParent)
     ));
     assert!(matches!(
-        b.store.move_client(outer, Some(outer)),
+        b.store.move_client(outer, 1, Some(outer)),
         Err(StoreError::BadParent)
     ));
     b.store.delete_client(outer).unwrap();

@@ -4,7 +4,7 @@ use std::time::Duration;
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags};
 
-use crate::store::{APPLICATION_ID, SCHEMA_VERSION, configure, pragma};
+use crate::store::{APPLICATION_ID, SCHEMA_VERSION, configure, pragma, update_schema};
 use crate::{Store, StoreError};
 
 fn copy(from: &Connection, to: &mut Connection) -> Result<(), StoreError> {
@@ -55,6 +55,8 @@ impl Store {
         check(&source)?;
         self.backup_to(safety_copy)?;
         copy(&source, &mut self.db)?;
-        configure(&self.db)
+        configure(&self.db)?;
+        // The copy may be older than the program.
+        update_schema(&mut self.db)
     }
 }

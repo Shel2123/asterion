@@ -119,6 +119,7 @@ pub struct Position {
     pub speed: f64,
     pub house: u8,
     pub antiscion: f64,
+    pub stationary: bool,
 }
 
 #[uniffi::remote(Record)]
@@ -216,6 +217,7 @@ pub enum EventKind {
     Aspect {
         other: Body,
         other_retrograde: bool,
+        other_speed: f64,
         angle: f64,
     },
 }
@@ -225,9 +227,63 @@ pub struct SignEvent {
     pub jd_ut: f64,
     pub body: Body,
     pub retrograde: bool,
+    pub speed: f64,
     pub kind: EventKind,
     pub longitude: f64,
     pub distance: Option<f64>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum HoraryLine {
+    Event(SignEvent),
+    Translation {
+        planet: Body,
+        possible_prohibition: Vec<Body>,
+    },
+    Collection {
+        planet: Body,
+        possible_prohibition: Vec<Body>,
+    },
+    Prohibition(Body),
+    Turn(Body),
+    Combustion(Body),
+}
+
+#[uniffi::remote(Record)]
+pub struct HoraryAnalysis {
+    pub lines: Vec<HoraryLine>,
+    pub long_term: bool,
+    pub first_in_second: Vec<Dignity>,
+    pub second_in_first: Vec<Dignity>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Condition {
+    InSign {
+        object: PairMember,
+        signs: Vec<u8>,
+        absent: bool,
+    },
+    InHouse {
+        object: PairMember,
+        houses: Vec<u8>,
+        absent: bool,
+    },
+    InDegree {
+        object: PairMember,
+        degree: u16,
+    },
+    Motion {
+        object: PairMember,
+        retrograde: bool,
+    },
+    Aspect {
+        first: PairMember,
+        second: PairMember,
+        angles: Vec<f64>,
+        orb: f64,
+        absent: bool,
+    },
 }
 
 #[uniffi::remote(Record)]
@@ -312,6 +368,7 @@ pub struct Collection {
     pub id: i64,
     pub name: String,
     pub count: u32,
+    pub sorts_by_date: bool,
 }
 
 #[uniffi::remote(Record)]
@@ -348,6 +405,7 @@ pub struct Client {
     pub engine_version: String,
     pub ephemeris_version: String,
     pub from_sotis: bool,
+    pub sorts_by_date: bool,
     pub pending: u32,
 }
 
@@ -359,6 +417,13 @@ pub struct ClientDraft {
     pub time: TimeChoice,
     pub place: Place,
     pub settings: Settings,
+}
+
+#[uniffi::remote(Record)]
+pub struct RecordFilter {
+    pub collections: Vec<i64>,
+    pub sexes: Vec<Sex>,
+    pub comment: String,
 }
 
 #[uniffi::remote(Record)]

@@ -2,9 +2,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use astro_core::{
-    Body, Chart, ChartInput, Dignity, Ephemeris, EphemerisError, EventKind, HoraryAnalysis,
-    HoraryLine, HouseSystem, LilithKind, Motion, NodeKind, OrbRule, PairMember, PartKind, Settings,
-    Zodiac, calculate, horary_analysis, parts_from_cusp, separation, sign_events, test_aspect,
+    Body, Chart, ChartInput, Condition, Dignity, Ephemeris, EphemerisError, EventKind,
+    HoraryAnalysis, HoraryLine, HouseSystem, LilithKind, Motion, NodeKind, OrbRule, PairMember,
+    PartKind, Settings, Zodiac, calculate, horary_analysis, parts_from_cusp, separation,
+    sign_events, test_aspect,
 };
 use serde_json::Value;
 
@@ -715,4 +716,117 @@ fn a_planet_is_stationary_within_three_minutes_of_its_turn() {
             assert_eq!(p.stationary, distance < 0.05, "{days} days, {distance}°");
         }
     }
+}
+
+/// A fictional chart: longitudes are set by hand, so every answer is known beforehand.
+#[test]
+fn search_conditions_find_what_they_say() {
+    use Condition::*;
+    let mut chart = photo_chart(&Settings::default());
+    let mut set = |body, longitude: f64, house, speed| {
+        let p = chart.positions.iter_mut().find(|p| p.body == body).unwrap();
+        (p.longitude, p.house, p.speed) = (longitude, house, speed);
+    };
+    set(Body::Sun, 359.999, 1, 1.0);
+    set(Body::Moon, 30.0, 12, 13.0);
+    set(Body::Mars, 95.0, 4, -0.2);
+    set(Body::Venus, 40.0, 2, 0.0);
+    chart.houses.cusps[9] = 280.5;
+    let [sun, moon, mars, venus] =
+        [Body::Sun, Body::Moon, Body::Mars, Body::Venus].map(PairMember::Body);
+    let mc = PairMember::Cusp(10);
+
+    let sign = |object, signs: &[u8], absent| InSign {
+        object,
+        signs: signs.to_vec(),
+        absent,
+    };
+    let house = |object, houses: &[u8], absent| InHouse {
+        object,
+        houses: houses.to_vec(),
+        absent,
+    };
+    let aspect = |first, second, angles: &[f64], orb, absent| Aspect {
+        first,
+        second,
+        angles: angles.to_vec(),
+        orb,
+        absent,
+    };
+    for (condition, expected) in [
+        (sign(sun, &[11], false), true),
+        (sign(sun, &[0, 10], false), false),
+        (sign(sun, &[0, 10], true), true),
+        (sign(moon, &[1], false), true),
+        (sign(moon, &[0], false), false),
+        (sign(mc, &[9], false), true),
+        (house(moon, &[11, 12], false), true),
+        (house(moon, &[12], true), false),
+        (house(mars, &[1, 7, 10], false), false),
+        (
+            InDegree {
+                object: sun,
+                degree: 359,
+            },
+            true,
+        ),
+        (
+            InDegree {
+                object: moon,
+                degree: 30,
+            },
+            true,
+        ),
+        (
+            InDegree {
+                object: moon,
+                degree: 29,
+            },
+            false,
+        ),
+        (
+            InDegree {
+                object: mc,
+                degree: 280,
+            },
+            true,
+        ),
+        (
+            Motion {
+                object: mars,
+                retrograde: true,
+            },
+            true,
+        ),
+        (
+            Motion {
+                object: mars,
+                retrograde: false,
+            },
+            false,
+        ),
+        // A planet that stands still counts as direct.
+        (
+            Motion {
+                object: venus,
+                retrograde: false,
+            },
+            true,
+        ),
+        // 95° between the Sun and Mars across 0° Aries.
+        (aspect(sun, mars, &[60.0, 90.0], 5.1, false), true),
+        (aspect(sun, mars, &[90.0], 5.0, false), false),
+        (aspect(sun, mars, &[90.0], 5.0, true), true),
+        // 65° between the Moon and Mars: the limit itself is outside.
+        (aspect(moon, mars, &[60.0], 5.0, false), false),
+        (aspect(moon, mars, &[60.0], 5.01, false), true),
+        // 119.5° between Venus and the midheaven.
+        (aspect(venus, mc, &[120.0], 1.0, false), true),
+        (aspect(venus, mc, &[0.0, 120.0], 1.0, true), false),
+    ] {
+        assert_eq!(condition.holds(&chart), expected, "{condition:?}");
+    }
+    // What the chart does not have is not found, whatever is asked.
+    let nothing = PairMember::Cusp(13);
+    assert!(!house(nothing, &[1], true).holds(&chart));
 }

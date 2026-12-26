@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 astro-core.workspace = true
 geo-time.workspace = true
+md5 = "0.8.1"
 rusqlite = { workspace = true, features = ["backup"] }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 thiserror.workspace = true

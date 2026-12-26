@@ -5,7 +5,7 @@ plugins:
       url: https://github.com/tunamaguro/sqlc-gen-rust/releases/download/v0.1.16/sqlc-gen-rust.wasm
       sha256: f99bcea970e412380c0e39fd1f98e7776dbae74f60da0a24a8b625331e633e9c
 sql:
-  - schema: src/schema.sql
+  - schema: [src/schema.sql, src/schema_2.sql]
     queries: src/queries.sql
     engine: sqlite
     codegen:
@@ -18,6 +18,8 @@ sql:
             - { column: .client.sex, rs_type: crate::Sex, copy_cheap: true }
             - { column: .client.time_status, rs_type: crate::TimeStatus, copy_cheap: true }
             - { column: .client.is_folder, rs_type: bool, copy_cheap: true }
+            - { column: .client.sort_by_date, rs_type: bool, copy_cheap: true }
+            - { column: .collection.sort_by_date, rs_type: bool, copy_cheap: true }
             - { column: .client.deleted, rs_type: bool, copy_cheap: true }
             - { column: .client.user_edited, rs_type: bool, copy_cheap: true }
             - { column: .source_version.state, rs_type: crate::VersionState, copy_cheap: true }

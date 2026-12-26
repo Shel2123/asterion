@@ -67,6 +67,8 @@ pub struct Collection {
     pub id: i64,
     pub name: String,
     pub count: u32,
+    /// Order of the first level.
+    pub sorts_by_date: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +106,8 @@ pub struct Client {
     pub engine_version: String,
     pub ephemeris_version: String,
     pub from_sotis: bool,
+    /// Order of the records inside this one.
+    pub sorts_by_date: bool,
     /// Number of source versions that wait for a decision.
     pub pending: u32,
 }
@@ -139,4 +143,14 @@ pub struct SourceVersion {
     pub comment: String,
     pub place: Option<Place>,
     pub time: Option<SourceTime>,
+}
+
+/// Which records the search looks at, before any calculation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordFilter {
+    pub collections: Vec<i64>,
+    /// No entries mean any.
+    pub sexes: Vec<Sex>,
+    /// Part of the comment, in any case. Empty means any.
+    pub comment: String,
 }

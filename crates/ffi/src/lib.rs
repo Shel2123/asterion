@@ -5,13 +5,16 @@ mod types;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use astro_core::{Chart, ChartInput, Ephemeris, EphemerisError, Settings, SignEvent};
+use astro_core::{
+    Body, Chart, ChartInput, Condition, Ephemeris, EphemerisError, HoraryAnalysis, Part, Settings,
+    SignEvent,
+};
 use geo_time::{
     Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, TimeUnit, Zones,
 };
 use storage::{
-    Client, ClientDraft, Collection, ImportReport, Place, SourceVersion, Store, StoreError,
-    TimeChoice,
+    Client, ClientDraft, Collection, ImportReport, Place, RecordFilter, SourceVersion, Store,
+    StoreError, TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -42,6 +45,14 @@ pub enum EngineError {
     NotSotis,
     #[error("Sotis record {record}: unexpected value in the column {column}")]
     BadSource { record: String, column: String },
+    #[error("the database {name} in the file is damaged")]
+    DamagedExport { name: String },
+    #[error("only a folder with records can become a database")]
+    EmptyFolder,
+    #[error("the last database cannot be deleted")]
+    LastCollection,
+    #[error("the written data differs from the original, nothing was changed")]
+    WrittenWrong,
     #[error("this is not a backup of this program, or the file is damaged")]
     BadBackup,
     #[error("the database was made by a newer version of the program")]
@@ -94,6 +105,10 @@ impl From<StoreError> for EngineError {
                 column: column.to_owned(),
             },
             StoreError::NotSotis => Self::NotSotis,
+            StoreError::BadSignature(name) => Self::DamagedExport { name },
+            StoreError::EmptyFolder => Self::EmptyFolder,
+            StoreError::LastCollection => Self::LastCollection,
+            StoreError::WrittenWrong => Self::WrittenWrong,
             StoreError::BadBackup => Self::BadBackup,
             StoreError::TooNew => Self::TooNew,
             StoreError::BadPlace => Self::BadPlace,
@@ -122,6 +137,24 @@ impl Engine {
         // Every write is a transaction, so a panic cannot leave the store half-changed.
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Nothing for a record whose time is not confirmed.
+    fn chart_of(&self, client: &Client) -> Result<Option<Chart>> {
+        let (Some(jd_ut), Some(place), true) = (
+            client.jd_ut,
+            &client.place,
+            client.time_status.allows_chart(),
+        ) else {
+            return Ok(None);
+        };
+        let input = ChartInput {
+            jd_ut,
+            latitude: place.latitude,
+            longitude: place.longitude,
+        };
+        let chart = astro_core::calculate(&self.ephemeris, input, &client.settings)?;
+        Ok(Some(chart))
+    }
 }
 
 #[uniffi::export]
@@ -143,19 +176,9 @@ impl Engine {
     /// The chart of a saved record. Uses only the saved moment, place and settings.
     pub fn chart(&self, client_id: i64) -> Result<Chart> {
         let client = self.store().client(client_id)?;
-        let (Some(jd_ut), Some(place), true) = (
-            client.jd_ut,
-            client.place,
-            client.time_status.allows_chart(),
-        ) else {
-            return Err(EngineError::TimeNotConfirmed);
-        };
-        let input = ChartInput {
-            jd_ut,
-            latitude: place.latitude,
-            longitude: place.longitude,
-        };
-        let chart = astro_core::calculate(&self.ephemeris, input, &client.settings)?;
+        let chart = self
+            .chart_of(&client)?
+            .ok_or(EngineError::TimeNotConfirmed)?;
         if client.ephemeris_version != chart.ephemeris_version {
             self.store()
                 .record_ephemeris(client_id, &chart.ephemeris_version)?;
@@ -182,6 +205,41 @@ impl Engine {
     pub fn sign_events(&self, input: ChartInput, settings: Settings) -> Result<Vec<SignEvent>> {
         Ok(astro_core::sign_events(&self.ephemeris, input, &settings)?)
     }
+
+    /// How light passes between two of the seven planets, and their receptions.
+    pub fn horary_analysis(
+        &self,
+        chart: Chart,
+        first: Body,
+        second: Body,
+    ) -> Result<HoraryAnalysis> {
+        Ok(astro_core::horary_analysis(
+            &self.ephemeris,
+            &chart,
+            first,
+            second,
+        )?)
+    }
+
+    /// Parts counted from another cusp, 1..=12, instead of the ascendant.
+    pub fn parts_from_cusp(&self, chart: Chart, first_cusp: u8) -> Vec<Part> {
+        astro_core::parts_from_cusp(&chart, first_cusp)
+    }
+
+    // Search
+
+    /// Records to check with `matches`, one by one, so the interface can show progress and stop.
+    pub fn search_records(&self, filter: RecordFilter) -> Result<Vec<Client>> {
+        Ok(self.store().filter(&filter)?)
+    }
+
+    /// Whether every condition holds. Nothing when the time of the record is not confirmed.
+    pub fn matches(&self, client: Client, conditions: Vec<Condition>) -> Result<Option<bool>> {
+        let chart = self.chart_of(&client)?;
+        Ok(chart.map(|chart| conditions.iter().all(|c| c.holds(&chart))))
+    }
+
+    // Settings
 
     pub fn default_settings(&self) -> Result<Settings> {
         Ok(self.store().default_settings()?)
@@ -301,8 +359,31 @@ impl Engine {
         Ok(self.store().rename(id, &name)?)
     }
 
-    pub fn move_client(&self, id: i64, parent_id: Option<i64>) -> Result<()> {
-        Ok(self.store().move_client(id, parent_id)?)
+    /// Moves a record with everything inside it, also to another database.
+    pub fn move_client(&self, id: i64, collection_id: i64, parent_id: Option<i64>) -> Result<()> {
+        Ok(self.store().move_client(id, collection_id, parent_id)?)
+    }
+
+    pub fn copy_client(&self, id: i64, collection_id: i64, parent_id: Option<i64>) -> Result<i64> {
+        Ok(self.store().copy_client(id, collection_id, parent_id)?)
+    }
+
+    /// Turns a folder into a database.
+    pub fn folder_to_collection(&self, id: i64) -> Result<i64> {
+        Ok(self.store().folder_to_collection(id)?)
+    }
+
+    pub fn sort_level(
+        &self,
+        collection_id: i64,
+        parent_id: Option<i64>,
+        by_date: bool,
+    ) -> Result<()> {
+        Ok(self.store().sort_level(collection_id, parent_id, by_date)?)
+    }
+
+    pub fn delete_collection(&self, id: i64) -> Result<()> {
+        Ok(self.store().delete_collection(id)?)
     }
 
     pub fn delete_client(&self, id: i64) -> Result<()> {
@@ -313,6 +394,16 @@ impl Engine {
 
     pub fn import_sotis(&self, file: String) -> Result<ImportReport> {
         Ok(self.store().import_sotis(Path::new(&file), &self.zones)?)
+    }
+
+    /// Writes databases as `.sdb`. Returns the number of records.
+    pub fn export_collections(&self, ids: Vec<i64>, file: String) -> Result<u32> {
+        Ok(self.store().export_collections(&ids, Path::new(&file))?)
+    }
+
+    /// Writes a folder as a database of its own.
+    pub fn export_folder(&self, id: i64, file: String) -> Result<u32> {
+        Ok(self.store().export_folder(id, Path::new(&file))?)
     }
 
     pub fn source_versions(&self, client_id: i64) -> Result<Vec<SourceVersion>> {

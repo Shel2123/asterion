@@ -7,12 +7,14 @@ mod import;
 #[rustfmt::skip]
 #[allow(clippy::all, dead_code)]
 mod queries;
+mod sdb;
 mod sotis;
 mod store;
+mod transfer;
 
 pub use client::{
-    Client, ClientDraft, ClientId, Collection, Place, Sex, SourceTime, SourceVersion, TimeChoice,
-    TimeStatus, VersionState,
+    Client, ClientDraft, ClientId, Collection, Place, RecordFilter, Sex, SourceTime, SourceVersion,
+    TimeChoice, TimeStatus, VersionState,
 };
 pub use import::ImportReport;
 pub use store::Store;
@@ -37,6 +39,8 @@ pub enum StoreError {
     },
     #[error("this is not a Sotis database")]
     NotSotis,
+    #[error("the database {0} in the file is damaged: its checksum is wrong")]
+    BadSignature(String),
     #[error("this is not a backup of this program, or the file is damaged")]
     BadBackup,
     #[error("the database was made by a newer version of the program")]
@@ -45,4 +49,10 @@ pub enum StoreError {
     BadPlace,
     #[error("the record cannot be moved into itself")]
     BadParent,
+    #[error("only a folder with records can become a database")]
+    EmptyFolder,
+    #[error("the last database cannot be deleted")]
+    LastCollection,
+    #[error("the written data differs from the original, nothing was changed")]
+    WrittenWrong,
 }
