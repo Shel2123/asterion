@@ -28,7 +28,7 @@ struct ChartTabs: View {
 
     private func item(_ tab: OpenChart) -> some View {
         let isActive = tab.id == model.activeID
-        return HStack(spacing: 6) {
+        return HStack(spacing: 0) {
             Button {
                 model.activeID = tab.id
             } label: {
@@ -40,18 +40,20 @@ struct ChartTabs: View {
                     Text(tab.title).lineLimit(1).frame(maxWidth: 180)
                         .fixedSize(horizontal: true, vertical: false)
                 }
-                .contentShape(.rect)
+                .padding(.leading, 10)
+                .padding(.trailing, 6)
+                .padding(.vertical, 5)
             }
+            .buttonStyle(PressButtonStyle())
             Button("Закрыть \(tab.title)", systemImage: "xmark") {
                 if tab.isUnsaved { closing = tab } else { model.close(tab) }
             }
             .labelStyle(.iconOnly)
             .font(.caption2)
             .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
+            .padding(.trailing, 10)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
         .background(isActive ? Color.accentColor.opacity(0.2) : Palette.ring, in: .rect(cornerRadius: 7))
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
