@@ -1,11 +1,11 @@
 import SwiftUI
 
 @main
-struct SotisApp: App {
+struct AsterionApp: App {
     @State private var state = LaunchState()
 
     var body: some Scene {
-        Window("Sotis", id: "main") {
+        Window("Asterion", id: "main") {
             switch state.result {
             case .success(let model): MainView(model: model)
             case .failure(let error):

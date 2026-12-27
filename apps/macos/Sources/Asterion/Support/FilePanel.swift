@@ -12,7 +12,7 @@ enum FilePanel {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
         let clean = name.replacing(/[\/:\\]/, with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
-        panel.nameFieldStringValue = clean.isEmpty ? "Sotis" : String(clean.prefix(120))
+        panel.nameFieldStringValue = clean.isEmpty ? "Asterion" : String(clean.prefix(120))
         return panel.runModal() == .OK ? panel.url : nil
     }
 }

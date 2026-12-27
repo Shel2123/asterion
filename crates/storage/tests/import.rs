@@ -590,7 +590,7 @@ fn backup_restores_edits_confirmations_sources_and_settings() {
             .collect::<Vec<_>>()
     };
     let (clients, versions) = (b.all(), sources(&b));
-    b.store.backup_to(&b.path("copy.sotisbackup")).unwrap();
+    b.store.backup_to(&b.path("copy.asterionbackup")).unwrap();
 
     for client in b.all() {
         b.store.delete_client(client.id).unwrap();
@@ -602,8 +602,8 @@ fn backup_restores_edits_confirmations_sources_and_settings() {
         })
         .unwrap();
     let (copy, safety) = (
-        b.path("copy.sotisbackup"),
-        b.path("before-restore.sotisbackup"),
+        b.path("copy.asterionbackup"),
+        b.path("before-restore.asterionbackup"),
     );
     b.store.restore_from(&copy, &safety).unwrap();
     assert_eq!(b.all(), clients);

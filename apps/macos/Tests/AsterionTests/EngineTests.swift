@@ -2,7 +2,7 @@ import EngineBindings
 import Foundation
 import Testing
 
-@testable import Sotis
+@testable import Asterion
 
 @MainActor
 struct EngineTests {

@@ -5,7 +5,7 @@ import PDFKit
 import SwiftUI
 import Testing
 
-@testable import Sotis
+@testable import Asterion
 
 @MainActor
 struct StageTwoTests {

@@ -3,13 +3,13 @@ import EngineBindings
 import SwiftUI
 import Testing
 
-@testable import Sotis
+@testable import Asterion
 
-/// Draws every screen into files to look at them. Runs only when SOTIS_SHOTS names a folder with
+/// Draws every screen into files to look at them. Runs only when ASTERION_SHOTS names a folder with
 /// demo data: `task mac:shots`.
 @MainActor
 struct ScreenshotTests {
-    private nonisolated static let folder = ProcessInfo.processInfo.environment["SOTIS_SHOTS"]
+    private nonisolated static let folder = ProcessInfo.processInfo.environment["ASTERION_SHOTS"]
 
     @Test(.enabled(if: folder != nil))
     func everyScreen() async throws {
@@ -17,7 +17,7 @@ struct ScreenshotTests {
         let model = try AppModel(
             engine: Engine(
                 dataDir: AppResources.dataDirectory.path(percentEncoded: false),
-                database: folder.appending(path: "sotis.sqlite").path(percentEncoded: false)))
+                database: folder.appending(path: "asterion.sqlite").path(percentEncoded: false)))
         for client in model.clients where !client.isFolder { model.open(client.id) }
         model.openNow()
         for (index, tab) in model.tabs.enumerated() {

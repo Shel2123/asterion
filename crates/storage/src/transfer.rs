@@ -83,7 +83,7 @@ fn contents(
 /// Stops the program in the middle of a transfer when a test asks for it.
 fn interruption_point() {
     #[cfg(test)]
-    if std::env::var_os("SOTIS_TEST_CRASH").is_some() {
+    if std::env::var_os("ASTERION_TEST_CRASH").is_some() {
         std::process::abort();
     }
 }
@@ -304,8 +304,8 @@ mod tests {
     /// Runs only as the process that the next test kills.
     #[test]
     fn crashing_child() {
-        if let Some(file) = std::env::var_os("SOTIS_TEST_CRASH") {
-            let action = std::env::var("SOTIS_TEST_ACTION").unwrap();
+        if let Some(file) = std::env::var_os("ASTERION_TEST_CRASH") {
+            let action = std::env::var("ASTERION_TEST_ACTION").unwrap();
             act(&mut Store::open(Path::new(&file)).unwrap(), &action);
         }
     }
@@ -319,8 +319,8 @@ mod tests {
             let before = dump(&file);
             let status = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "transfer::tests::crashing_child"])
-                .env("SOTIS_TEST_CRASH", &file)
-                .env("SOTIS_TEST_ACTION", action)
+                .env("ASTERION_TEST_CRASH", &file)
+                .env("ASTERION_TEST_ACTION", action)
                 .output()
                 .unwrap()
                 .status;

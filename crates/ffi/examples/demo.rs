@@ -1,11 +1,11 @@
 //! Fills a folder with fictional records of every kind, to look at the app without personal data.
-//! cargo run -p sotis-ffi --example demo -- <folder>
+//! cargo run -p asterion-ffi --example demo -- <folder>
 
 use std::path::PathBuf;
 
+use asterion_ffi::Engine;
 use geo_time::{Civil, LocalResolution};
 use rusqlite::{Connection, params};
-use sotis_ffi::Engine;
 use storage::{ClientDraft, Place, Sex, TimeChoice};
 
 fn add(engine: &Engine, folder: Option<i64>, name: &str, city: &str, local: [i16; 6]) {
@@ -93,7 +93,7 @@ fn main() {
     std::fs::create_dir_all(&source).expect("folder");
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
     let path = |p: PathBuf| p.to_string_lossy().into_owned();
-    let engine = Engine::new(data.into(), path(folder.join("sotis.sqlite"))).expect("engine");
+    let engine = Engine::new(data.into(), path(folder.join("asterion.sqlite"))).expect("engine");
 
     let events = engine
         .add_folder(1, None, "События".into())

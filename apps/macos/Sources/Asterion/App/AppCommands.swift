@@ -92,7 +92,7 @@ struct AppCommands: Commands {
     private func backup() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue =
-            "Sotis \(Date.now.formatted(.iso8601.year().month().day())).sotisbackup"
+            "Asterion \(Date.now.formatted(.iso8601.year().month().day())).asterionbackup"
         if panel.runModal() == .OK, let file = panel.url {
             Task { await model.backup(to: file) }
         }

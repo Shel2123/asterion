@@ -24,7 +24,7 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 1180, minHeight: 700)
-        .navigationTitle(model.active?.title ?? "Sotis")
+        .navigationTitle(model.active?.title ?? "Asterion")
         .toolbar { toolbar }
         .overlay {
             if model.isBusy {

@@ -1,7 +1,7 @@
 import EngineBindings
 import Testing
 
-@testable import Sotis
+@testable import Asterion
 
 struct TextTests {
     @Test func secondsNeverReachSixty() {

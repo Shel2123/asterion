@@ -54,9 +54,9 @@ struct ExportView: View {
 
     private func save() {
         let list = model.collections.filter { chosen.contains($0.id) }
-        // The names Sotis suggests.
+        // Named like the files Sotis suggests, with our own name.
         let day = Date.now.formatted(.iso8601.year().month().day())
-        guard let file = FilePanel.save(list.count == 1 ? list[0].name : "Sotis_\(day)", as: .sdb) else { return }
+        guard let file = FilePanel.save(list.count == 1 ? list[0].name : "Asterion_\(day)", as: .sdb) else { return }
         dismiss()
         Task { await model.exportDatabases(list.map(\.id), to: file) }
     }

@@ -76,7 +76,7 @@ final class AppModel {
         return try AppModel(
             engine: Engine(
                 dataDir: AppResources.dataDirectory.path(percentEncoded: false),
-                database: folder.appending(path: "sotis.sqlite").path(percentEncoded: false)),
+                database: folder.appending(path: "asterion.sqlite").path(percentEncoded: false)),
             tabsFile: folder.appending(path: "Открытые карты.json"))
     }
 
@@ -410,7 +410,7 @@ final class AppModel {
             let folder = try AppResources.userDirectory().appending(path: "Копии")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let stamp = Date.now.formatted(.iso8601.dateTimeSeparator(.space).timeSeparator(.omitted))
-            let safety = folder.appending(path: "До восстановления \(stamp).sotisbackup")
+            let safety = folder.appending(path: "До восстановления \(stamp).asterionbackup")
             let (from, to) = (file.path(percentEncoded: false), safety.path(percentEncoded: false))
             try await inBackground { try $0.restore(file: from, safetyCopy: to) }
             // Numbers of records in the copy may belong to other people.

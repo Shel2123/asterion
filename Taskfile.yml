@@ -4,7 +4,7 @@ env:
   MACOSX_DEPLOYMENT_TARGET: "14.0"
 
 vars:
-  APP: build/Sotis.app
+  APP: build/Asterion.app
   GEN: build/bindings
 
 tasks:
@@ -30,7 +30,7 @@ tasks:
   engine:build:
     desc: Build the Rust engine
     cmds:
-      - cargo build --release -p sotis-ffi --lib
+      - cargo build --release -p asterion-ffi --lib
 
   engine:test:
     desc: Run the engine tests
@@ -49,7 +49,7 @@ tasks:
     deps: [engine:build]
     cmds:
       - rm -rf {{.GEN}} && mkdir -p {{.GEN}} apps/macos/Sources/EngineFFI/include apps/macos/Sources/EngineBindings
-      - cargo run -q -p sotis-ffi --features bindgen --bin uniffi-bindgen-swift -- target/release/libsotis_ffi.a {{.GEN}} --swift-sources --headers --modulemap --module-name sotis_ffiFFI --modulemap-filename module.modulemap
+      - cargo run -q -p asterion-ffi --features bindgen --bin uniffi-bindgen-swift -- target/release/libasterion_ffi.a {{.GEN}} --swift-sources --headers --modulemap --module-name asterion_ffiFFI --modulemap-filename module.modulemap
       - cp {{.GEN}}/*.swift apps/macos/Sources/EngineBindings/
       - cp {{.GEN}}/*.h {{.GEN}}/module.modulemap apps/macos/Sources/EngineFFI/include/
 
@@ -58,17 +58,17 @@ tasks:
     deps: [bindings]
     dir: apps/macos
     env:
-      SOTIS_DATA_DIR: "{{.ROOT_DIR}}/data"
+      ASTERION_DATA_DIR: "{{.ROOT_DIR}}/data"
     cmds:
       - swift test
 
   mac:build:
-    desc: Build Sotis.app
+    desc: Build Asterion.app
     deps: [bindings, verify-data]
     cmds:
       - swift build -c release --package-path apps/macos
       - rm -rf {{.APP}} && mkdir -p {{.APP}}/Contents/MacOS {{.APP}}/Contents/Resources
-      - cp apps/macos/.build/release/Sotis {{.APP}}/Contents/MacOS/
+      - cp apps/macos/.build/release/Asterion {{.APP}}/Contents/MacOS/
       - cp apps/macos/Info.plist {{.APP}}/Contents/
       - cp -R data {{.APP}}/Contents/Resources/data
       - codesign --force --sign - {{.APP}}
@@ -83,29 +83,29 @@ tasks:
     desc: Build the app and put it into /Applications
     deps: [mac:build]
     preconditions:
-      - sh: "! pgrep -f '^/Applications/Sotis.app/' >/dev/null"
-        msg: Close Sotis first
+      - sh: "! pgrep -f '^/Applications/Asterion.app/' >/dev/null"
+        msg: Close Asterion first
     cmds:
       # The old copy goes away only when the new one is complete.
-      - rm -rf /Applications/.Sotis.new.app && ditto {{.APP}} /Applications/.Sotis.new.app
-      - codesign --verify --deep --strict /Applications/.Sotis.new.app
-      - rm -rf /Applications/Sotis.app && mv /Applications/.Sotis.new.app /Applications/Sotis.app
+      - rm -rf /Applications/.Asterion.new.app && ditto {{.APP}} /Applications/.Asterion.new.app
+      - codesign --verify --deep --strict /Applications/.Asterion.new.app
+      - rm -rf /Applications/Asterion.app && mv /Applications/.Asterion.new.app /Applications/Asterion.app
 
   mac:shots:
     desc: Draw every screen with fictional records into build/shots
     deps: [bindings]
     cmds:
       - rm -rf build/shots && mkdir -p build/shots
-      - cargo run -q -p sotis-ffi --example demo -- build/shots
-      - cd apps/macos && SOTIS_DATA_DIR={{.ROOT_DIR}}/data SOTIS_SHOTS={{.ROOT_DIR}}/build/shots swift test --filter ScreenshotTests
+      - cargo run -q -p asterion-ffi --example demo -- build/shots
+      - cd apps/macos && ASTERION_DATA_DIR={{.ROOT_DIR}}/data ASTERION_SHOTS={{.ROOT_DIR}}/build/shots swift test --filter ScreenshotTests
 
   mac:demo:
     desc: Open the app with fictional records, apart from the real data
     deps: [mac:build]
     cmds:
       - rm -rf build/demo && mkdir -p build/demo
-      - cargo run -q -p sotis-ffi --example demo -- build/demo
-      - SOTIS_HOME={{.ROOT_DIR}}/build/demo {{.APP}}/Contents/MacOS/Sotis
+      - cargo run -q -p asterion-ffi --example demo -- build/demo
+      - ASTERION_HOME={{.ROOT_DIR}}/build/demo {{.APP}}/Contents/MacOS/Asterion
 
   lint:
     desc: Formatting and lints

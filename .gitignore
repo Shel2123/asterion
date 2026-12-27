@@ -9,6 +9,9 @@
 *.db-wal
 *.db-shm
 *.backup
+*.sdb
+*.asterionbackup
+*.sotisbackup
 *.smh
 *.usr
 *.flo

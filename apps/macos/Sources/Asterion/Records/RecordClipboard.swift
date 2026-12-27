@@ -3,7 +3,7 @@ import AppKit
 /// A record on the pasteboard. "Cut" only marks it: the record leaves its place when the paste
 /// succeeds, in the same transaction.
 struct RecordClipboard: Codable, Equatable {
-    static let type = NSPasteboard.PasteboardType("local.sotis.record")
+    static let type = NSPasteboard.PasteboardType("local.asterion.record")
 
     var record: Int64
     var isCut: Bool
