@@ -2,23 +2,33 @@
 
 mod angle;
 mod aspects;
+mod chartset;
 mod criteria;
 mod dignity;
 mod ephemeris;
 mod events;
 mod horary;
+mod kinds;
 mod points;
+mod returns;
+mod schemes;
 mod settings;
 mod stations;
 
 pub use angle::{norm360, separation};
 pub use aspects::{Aspect, Motion, PairMember, pair_orbs, test_aspect};
+pub use chartset::{
+    ChartId, ChartOutcome, ChartProblem, ChartSpec, LinkError, SetError, Side, aspects_between,
+    calculate_set, check_links, dependents, possible_bases, returns_of,
+};
 pub use criteria::Condition;
 pub use dignity::{Dignities, Dignity, dignities};
 pub use ephemeris::{Ephemeris, EphemerisError};
 pub use events::{EventKind, SignEvent, sign_events};
 pub use horary::{HoraryAnalysis, HoraryLine, horary_analysis};
+pub use kinds::{ChartKind, KindError, OrbSet, Period};
 pub use points::{FixedStar, Part, PartKind, is_day, parts_from_cusp};
+pub use returns::{ReturnMoment, returns_near};
 pub use settings::{
     AspectOrbs, HouseSystem, LilithKind, NodeKind, ORB_SLOTS, OrbRule, OrbScheme, Settings, Zodiac,
 };
@@ -127,6 +137,58 @@ impl Chart {
     pub fn position(&self, body: Body) -> Option<&Position> {
         self.positions.iter().find(|p| p.body == body)
     }
+
+    /// Counts again everything that follows from the positions and the cusps.
+    fn refresh(&mut self) {
+        let sun = self.position(Body::Sun).map_or(0.0, |p| p.longitude);
+        self.is_day = is_day(self.houses.ascendant, sun);
+        for p in &mut self.positions {
+            p.house = self.houses.house_of(p.longitude);
+        }
+        self.dignities = dignity::table(&self.positions, self.is_day);
+        self.parts = points::parts(&self.positions, &self.houses.cusps, self.is_day);
+        self.refresh_aspects();
+    }
+
+    fn refresh_aspects(&mut self) {
+        self.aspects = aspects::find(&self.positions, &self.houses.cusps, &self.settings);
+    }
+
+    /// Puts the wheel of Fortune where the ascendant wants it.
+    fn move_fortune(&mut self) {
+        let longitude = fortune(self.houses.ascendant, &self.positions).0;
+        for p in self
+            .positions
+            .iter_mut()
+            .filter(|p| p.body == Body::Fortune)
+        {
+            p.longitude = longitude;
+            p.antiscion = norm360(180.0 - longitude);
+        }
+    }
+
+    /// Sets what depends only on the date of the chart.
+    fn restamp(&mut self, ephemeris: &Ephemeris) -> Result<(), EphemerisError> {
+        let stamp = ephemeris.stamp(self.input, &self.settings)?;
+        self.stars = points::stars(self.input.jd_ut, stamp.ayanamsa);
+        self.delta_t_seconds = stamp.delta_t_seconds;
+        self.ephemeris_version = stamp.version;
+        Ok(())
+    }
+}
+
+/// Longitude and speed of the wheel of Fortune. The Sun and the Moon come first in the list.
+fn fortune(ascendant: f64, positions: &[Position]) -> (f64, f64) {
+    let (sun, moon) = (positions[0], positions[1]);
+    let sign = if is_day(ascendant, sun.longitude) {
+        1.0
+    } else {
+        -1.0
+    };
+    (
+        norm360(ascendant + sign * (moon.longitude - sun.longitude)),
+        aspects::CUSP_SPEED + sign * (moon.speed - sun.speed),
+    )
 }
 
 /// Calculates every table of a natal chart.
@@ -136,18 +198,16 @@ pub fn calculate(
     settings: &Settings,
 ) -> Result<Chart, EphemerisError> {
     let raw = ephemeris.raw(input, settings)?;
-    let sun = raw.bodies[0].longitude;
-    let moon = raw.bodies[1].longitude;
     let asc = raw.houses.ascendant;
-    let day = is_day(asc, sun);
+    let day = is_day(asc, raw.bodies[0].longitude);
 
     let mut positions = raw.bodies;
-    let fortune_sign = if day { 1.0 } else { -1.0 };
+    let (longitude, speed) = fortune(asc, &positions);
     positions.push(Position {
         body: Body::Fortune,
-        longitude: norm360(asc + fortune_sign * (moon - sun)),
+        longitude,
         latitude: 0.0,
-        speed: aspects::CUSP_SPEED + fortune_sign * (positions[1].speed - positions[0].speed),
+        speed,
         house: 0,
         antiscion: 0.0,
         stationary: false,
@@ -162,13 +222,13 @@ pub fn calculate(
         aspects: aspects::find(&positions, &raw.houses.cusps, settings),
         dignities: dignity::table(&positions, day),
         parts: points::parts(&positions, &raw.houses.cusps, day),
-        stars: points::stars(input.jd_ut, raw.ayanamsa),
+        stars: points::stars(input.jd_ut, raw.stamp.ayanamsa),
         input,
         settings: settings.clone(),
         houses: raw.houses,
         is_day: day,
         positions,
-        delta_t_seconds: raw.delta_t_seconds,
-        ephemeris_version: raw.version,
+        delta_t_seconds: raw.stamp.delta_t_seconds,
+        ephemeris_version: raw.stamp.version,
     })
 }

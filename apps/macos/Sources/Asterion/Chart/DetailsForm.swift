@@ -7,7 +7,8 @@ struct DetailsForm: View {
 
     var body: some View {
         Form {
-            if let draft = tab.draft {
+            if tab.isSet { links }
+            if let draft = tab.draft, !tab.selected.kind.isMean {
                 Section {
                     PlaceMap(latitude: draft.place.latitude, longitude: draft.place.longitude)
                         .frame(height: 220)
@@ -40,5 +41,16 @@ struct DetailsForm: View {
         }
         .formStyle(.grouped)
         .textSelection(.enabled)
+    }
+
+    private var links: some View {
+        Section("Карта") {
+            LabeledContent("Тип", value: tab.selected.kind.title)
+            ForEach(tab.selected.bases, id: \.self) { id in
+                LabeledContent("Опорная карта", value: tab.member(id)?.title ?? "")
+            }
+            if tab.selected.converse { LabeledContent("Направление", value: "Обратная карта") }
+            if let moment = tab.selected.moment { LabeledContent("Момент карты", value: moment) }
+        }
     }
 }

@@ -24,6 +24,11 @@ enum Palette {
     static let ink = adaptive(0x24262B, 0xE9E7E1)
     static let faint = adaptive(0x74777E, 0x9AA0AC)
 
+    /// Colours of the charts on one wheel, from the inner ring. More charts repeat them.
+    static func chart(_ ring: Int) -> Color {
+        [ink, midheaven, green, purple, adaptive(0xB4560B, 0xF0A35C), red][ring % 6]
+    }
+
     static func element(ofSign sign: Int) -> Color { [fire, earth, air, water][sign % 4] }
 
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {

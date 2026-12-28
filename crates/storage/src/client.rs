@@ -1,12 +1,13 @@
 use astro_core::Settings;
 use geo_time::Civil;
+use serde::{Deserialize, Serialize};
 
 pub type ClientId = i64;
 
 macro_rules! text_enum {
     ($(#[$meta:meta])* $name:ident { $($(#[$vmeta:meta])* $variant:ident = $text:literal),+ $(,)? }) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         pub enum $name { $($(#[$vmeta])* $variant),+ }
 
         impl rusqlite::ToSql for $name {
@@ -71,7 +72,7 @@ pub struct Collection {
     pub sorts_by_date: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Place {
     pub name: String,
     pub latitude: f64,
@@ -79,7 +80,7 @@ pub struct Place {
 }
 
 /// A chosen moment. `zone` is empty when the user gave a fixed offset.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TimeChoice {
     pub local: Civil,
     pub zone: Option<String>,
@@ -113,7 +114,7 @@ pub struct Client {
 }
 
 /// What the user fills in.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClientDraft {
     pub name: String,
     pub sex: Sex,

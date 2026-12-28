@@ -21,6 +21,11 @@ struct AppCommands: Commands {
             Button("Изменить карту…") { model.active.map { model.sheet = .edit($0) } }
                 .keyboardShortcut("e")
                 .disabled(model.active == nil)
+            Button("Добавить карту в круг…") { model.active.map { model.sheet = .addition($0) } }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+                .disabled(model.active?.chart == nil)
+            Button("Открыть набор карт…", action: openSet)
+                .keyboardShortcut("o")
             Divider()
             Button("Закрыть карту") { model.active.map(model.close) }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
@@ -31,7 +36,12 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             Button("Записать в базу данных") { model.active.map(model.writeToDatabase) }
                 .keyboardShortcut("s")
-                .disabled(model.active?.isUnsaved != true)
+                .disabled(model.active?.canWrite != true)
+            Button("Сохранить набор карт…") { model.active.map { model.saveSet($0) } }
+                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(model.active?.isSet != true)
+            Button("Сохранить набор как…") { model.active.map { model.saveSet($0, asNew: true) } }
+                .disabled(model.active?.isSet != true)
         }
         CommandGroup(replacing: .importExport) {
             Button("Импорт базы Sotis…", action: importSotis)
@@ -66,10 +76,10 @@ struct AppCommands: Commands {
         CommandMenu("Инструменты") {
             Button("Сдвинуть время вперёд") { model.shift(1) }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                .disabled(model.active?.draft == nil)
+                .disabled(model.active?.hasClock != true)
             Button("Сдвинуть время назад") { model.shift(-1) }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-                .disabled(model.active?.draft == nil)
+                .disabled(model.active?.hasClock != true)
             Picker("Шаг", selection: $model.shiftUnit) {
                 ForEach(TimeUnit.all, id: \.self) { Text($0.title) }
             }
@@ -78,11 +88,15 @@ struct AppCommands: Commands {
             Button("Анализ хорара") { openWindow(id: "horary") }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
                 .disabled(model.active?.chart == nil)
-            Button("Список аспектов") { model.active?.chart.map { model.sheet = .aspects($0) } }
+            Button("Список аспектов") { model.active.map { model.sheet = .aspects($0.pairAspects) } }
                 .disabled(model.active?.chart == nil)
             Button("Данные и расчёт карты") { model.active.map { model.sheet = .details($0) } }
                 .disabled(model.active?.chart == nil)
         }
+    }
+
+    private func openSet() {
+        FilePanel.open(.chartSet).map(model.openSet)
     }
 
     private func find() {

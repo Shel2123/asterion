@@ -14,15 +14,15 @@ struct ChartTabs: View {
         }
         .scrollIndicators(.never)
         .confirmationDialog(
-            "Закрыть «\(closing?.title ?? "")»?", isPresented: $closing.isPresent, presenting: closing
+            "Закрыть «\(closing?.tabTitle ?? "")»?", isPresented: $closing.isPresent, presenting: closing
         ) { tab in
-            Button("Записать в базу и закрыть") {
-                model.writeToDatabase(tab)
-                if !tab.isUnsaved { model.close(tab) }
+            Button(tab.isSet ? "Сохранить набор и закрыть" : "Записать в базу и закрыть") {
+                if tab.isSet { model.saveSet(tab) } else { model.writeToDatabase(tab) }
+                if !tab.isLost { model.close(tab) }
             }
             Button("Закрыть без записи", role: .destructive) { model.close(tab) }
-        } message: { _ in
-            Text("Изменения не записаны в базу данных.")
+        } message: { tab in
+            Text(tab.isSet ? "Набор карт не сохранён в файл." : "Изменения не записаны в базу данных.")
         }
     }
 
@@ -33,11 +33,11 @@ struct ChartTabs: View {
                 model.activeID = tab.id
             } label: {
                 HStack(spacing: 5) {
-                    if tab.isUnsaved {
-                        Circle().fill(.secondary).frame(width: 6, height: 6)
-                            .help("Не записано в базу").accessibilityLabel("Не записано в базу")
+                    if tab.isLost {
+                        let text = tab.isSet ? "Набор карт не сохранён" : "Не записано в базу"
+                        Circle().fill(.secondary).frame(width: 6, height: 6).help(text).accessibilityLabel(text)
                     }
-                    Text(tab.title).lineLimit(1).frame(maxWidth: 180)
+                    Text(tab.tabTitle).lineLimit(1).frame(maxWidth: 180)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.leading, 10)
@@ -45,8 +45,8 @@ struct ChartTabs: View {
                 .padding(.vertical, 5)
             }
             .buttonStyle(PressButtonStyle())
-            Button("Закрыть \(tab.title)", systemImage: "xmark") {
-                if tab.isUnsaved { closing = tab } else { model.close(tab) }
+            Button("Закрыть \(tab.tabTitle)", systemImage: "xmark") {
+                if tab.isLost { closing = tab } else { model.close(tab) }
             }
             .labelStyle(.iconOnly)
             .font(.caption2)

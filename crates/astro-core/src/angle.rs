@@ -10,3 +10,8 @@ pub fn separation(a: f64, b: f64) -> f64 {
     let d = (norm360(a) - norm360(b)).abs();
     if d > 180.0 { 360.0 - d } else { d }
 }
+
+/// How far the first longitude is ahead of the second by the shorter way, -180..180 degrees.
+pub(crate) fn difference(a: f64, b: f64) -> f64 {
+    norm360(a - b + 180.0) - 180.0
+}

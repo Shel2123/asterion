@@ -25,19 +25,36 @@ struct ReportPages {
 
     /// What is on each page, without its margins and bottom line.
     @MainActor
-    var contents: [AnyView] {
+    var contents: [AnyView] { tab.isSet ? setContents : chartContents }
+
+    /// The wheel with every chart, their tables, then the aspects of the chosen pair.
+    @MainActor
+    private var setContents: [AnyView] {
+        var pages = [AnyView(SetFirstPage(tab: tab, equalHouses: equalHouses))]
+        for member in tab.members {
+            guard let chart = member.chart else { continue }
+            pages.append(AnyView(TablesPage(title: "\(member.kind.shortTitle): \(member.titleBesideKind)", chart: chart)))
+        }
+        guard let first = tab.member(tab.pair.first), let second = tab.member(tab.pair.second) else { return pages }
+        let title = "Аспекты: \(first.title) → \(second.title)"
+        return pages + aspectPages(tab.pairAspects, "\(title), планеты", "\(title), куспиды")
+    }
+
+    @MainActor
+    private func aspectPages(_ aspects: [Aspect], _ toBodies: String, _ toCusps: String) -> [AnyView] {
+        let lists = [(toBodies, aspects.filter { !$0.hasCusp }), (toCusps, aspects.filter(\.hasCusp))]
+        return lists.flatMap { title, list in
+            list.pages(of: 2 * Self.aspectsInColumn).map { AnyView(AspectsPage(title: title, aspects: $0)) }
+        }
+    }
+
+    @MainActor
+    private var chartContents: [AnyView] {
         let clock = EventClock(engine, tab, chart)
-        let bodies = chart.aspects.filter { !$0.hasCusp }
-        let cusps = chart.aspects.filter(\.hasCusp)
         var pages = [AnyView(FirstPage(engine: engine, tab: tab, chart: chart, equalHouses: equalHouses))]
         pages.append(AnyView(TablesPage(chart: chart)))
         pages.append(AnyView(GridsPage(chart: chart)))
-        for part in bodies.pages(of: 2 * Self.aspectsInColumn) {
-            pages.append(AnyView(AspectsPage(title: "Аспекты между планетами", aspects: part)))
-        }
-        for part in cusps.pages(of: 2 * Self.aspectsInColumn) {
-            pages.append(AnyView(AspectsPage(title: "Аспекты к куспидам", aspects: part)))
-        }
+        pages += aspectPages(chart.aspects, "Аспекты между планетами", "Аспекты к куспидам")
         for part in events.pages(of: 2 * Self.eventsInColumn) {
             pages.append(AnyView(EventsPage(events: part, clock: clock)))
         }
@@ -48,7 +65,7 @@ struct ReportPages {
     var pages: [AnyView] {
         let contents = contents
         return contents.enumerated().map { index, content in
-            AnyView(ReportPage(title: tab.title, number: index + 1, count: contents.count) { content })
+            AnyView(ReportPage(title: tab.tabTitle, number: index + 1, count: contents.count) { content })
         }
     }
 }
@@ -156,10 +173,15 @@ struct ReportHeader {
 }
 
 struct TablesPage: View {
+    /// Only when the pages hold several charts.
+    var title: String?
     let chart: Chart
 
     var body: some View {
         VStack(spacing: 10) {
+            if let title {
+                Text(title).font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, alignment: .leading)
+            }
             PositionsPanel(chart: chart)
             HStack(alignment: .top, spacing: 10) {
                 VStack(spacing: 10) {

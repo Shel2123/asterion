@@ -13,14 +13,17 @@ struct ChartView: View {
             ScrollView {
                 VStack(spacing: 10) {
                     PositionsPanel(chart: chart)
-                    AspectPanel(chart: chart)
+                    if tab.isSet { PairPanel(model: model, tab: tab) } else { AspectPanel(chart: chart) }
                 }
             }
             .frame(width: 330)
 
             VStack(spacing: 8) {
                 ChartNotes(model: model, tab: tab, chart: chart)
-                WheelView(chart: chart).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Group {
+                    if tab.isSet { SetWheelView(tab: tab) } else { WheelView(chart: chart) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 DegreeRuler(chart: chart).frame(height: 92)
             }
             .frame(minWidth: 320, maxWidth: .infinity)
@@ -34,8 +37,17 @@ struct ChartView: View {
             }
             .frame(width: 194)
 
-            EventsPanel(chart: chart, events: events, clock: EventClock(model.engine, tab, chart))
-                .frame(width: 296)
+            Group {
+                if tab.selected.kind.isSky {
+                    EventsPanel(chart: chart, events: events, clock: EventClock(model.engine, tab, chart))
+                } else {
+                    Panel(title: "События в пределах знака") {
+                        Text("Это расчётная карта, такого неба не было. Событий у неё нет.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(width: 296)
         }
         .padding(10)
         .scrollIndicators(.never)

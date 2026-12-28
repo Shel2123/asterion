@@ -19,6 +19,13 @@
       <key>UTTypeDescription</key><string>Запись Asterion</string>
       <key>UTTypeConformsTo</key><array><string>public.data</string></array>
     </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>local.asterion.charts</string>
+      <key>UTTypeDescription</key><string>Набор карт Asterion</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>asterion</string></array></dict>
+    </dict>
   </array>
   <key>LSApplicationCategoryType</key><string>public.app-category.lifestyle</string>
 </dict>

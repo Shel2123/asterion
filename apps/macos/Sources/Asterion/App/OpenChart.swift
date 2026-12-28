@@ -2,56 +2,85 @@ import EngineBindings
 import Foundation
 import Observation
 
-/// A chart in a tab. It may come from the database or exist only here until it is written there.
+/// A tab: one chart, or several linked ones on one wheel.
 @MainActor @Observable
 final class OpenChart: Identifiable {
-    enum State {
-        case ready(Chart, [SignEvent])
-        case blocked
-        case failed(String)
+    /// Whose aspects are shown: from the objects of the first chart to the second.
+    struct Pair: Codable, Equatable {
+        var first, second: UInt32
     }
 
     let id = UUID()
-    /// The record as it was read last. Nil for a chart that is not in the database.
-    var client: Client?
-    /// Nil only for a record without a usable time.
-    var draft: ClientDraft?
-    /// Differs from the record in the database, or has no record.
-    var isUnsaved: Bool
-    var state = State.blocked
+    /// In the order of the rings, from the inner one. Never empty.
+    var members: [SetMember]
+    /// The chart shown in the tables. All that asks a tab for its chart gets this one.
+    var selectedID: UInt32
+    var pair: Pair
+    var pairAspects: [Aspect] = []
+    /// Where the set was saved or opened from.
+    var file: URL?
+    /// The set differs from its file.
+    var isSetChanged = false
+    @ObservationIgnored private var lastID: UInt32
 
-    init(client: Client) {
-        self.client = client
-        draft = ClientDraft(client)
-        isUnsaved = false
+    init(_ members: [SetMember]) {
+        precondition(!members.isEmpty, "a tab shows at least one chart")
+        self.members = members
+        let first = members[0].id
+        selectedID = first
+        pair = Pair(first: first, second: first)
+        lastID = members.map(\.id).max() ?? first
     }
 
-    init(draft: ClientDraft, client: Client? = nil) {
-        self.draft = draft
-        self.client = client
-        isUnsaved = true
+    convenience init(client: Client) {
+        self.init([SetMember(id: 1, client: client, draft: ClientDraft(client), isUnsaved: false)])
     }
 
-    var chart: Chart? {
-        if case .ready(let chart, _) = state { chart } else { nil }
+    convenience init(draft: ClientDraft, client: Client? = nil) {
+        self.init([SetMember(id: 1, client: client, draft: draft, isUnsaved: true)])
     }
 
-    var title: String {
-        let name = draft?.name ?? client?.name ?? ""
-        if !name.isEmpty { return name }
-        return draft.map { TimeText.full($0.time.local) } ?? "Без имени"
+    func newID() -> UInt32 {
+        lastID += 1
+        return lastID
     }
 
-    /// `25.12.2026 06:54:28 [+03:00], 55°45′08″ с. ш. …, Москва`
-    var details: String {
-        guard let draft else { return client?.timeStatus.title ?? "" }
-        return [
-            "\(TimeText.full(draft.time.local)) [\(TimeText.offset(draft.time.offsetSeconds))]",
-            Coordinate.text(draft.place.latitude, .latitude) + " "
-                + Coordinate.text(draft.place.longitude, .longitude),
-            draft.place.name,
-        ].joined(separator: ", ")
+    var isSet: Bool { members.count > 1 }
+
+    func member(_ id: UInt32) -> SetMember? { members.first { $0.id == id } }
+
+    private var index: Int { members.firstIndex { $0.id == selectedID } ?? 0 }
+
+    var selected: SetMember {
+        get { members[index] }
+        set { members[index] = newValue }
     }
+
+    // MARK: The selected chart
+
+    var client: Client? { selected.client }
+    var draft: ClientDraft? { selected.draft }
+    var isUnsaved: Bool { selected.isUnsaved }
+    var state: SetMember.State { selected.state }
+    var chart: Chart? { selected.chart }
+    var title: String { selected.title }
+    var details: String { selected.details }
+
+    /// Only a chart with a time of its own can be moved through time.
+    var hasClock: Bool { draft != nil && !selected.kind.isMean }
+    /// The database holds births and events, not charts derived from them.
+    var canWrite: Bool { isUnsaved && selected.kind == .natal }
+
+    // MARK: The whole tab
+
+    var tabTitle: String {
+        guard isSet else { return title }
+        let main = members.first { $0.kind == .natal } ?? members[0]
+        return "\(main.title) +\(members.count - 1)"
+    }
+
+    /// Closing would lose something.
+    var isLost: Bool { isSet ? isSetChanged : isUnsaved }
 }
 
 extension ClientDraft {

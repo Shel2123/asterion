@@ -36,6 +36,11 @@ pub enum EphemerisError {
 pub(crate) struct Raw {
     pub bodies: Vec<Position>,
     pub houses: Houses,
+    pub stamp: Stamp,
+}
+
+/// What depends only on the date.
+pub(crate) struct Stamp {
     pub ayanamsa: f64,
     pub delta_t_seconds: f64,
     pub version: String,
@@ -179,7 +184,7 @@ impl Ephemeris {
     ) -> Result<Raw, EphemerisError> {
         let session = self.session(input, settings)?;
         let (flags, zodiac_flag) = (session.flags, session.zodiac_flag);
-        let (jd_ut, ayanamsa) = (input.jd_ut, session.ayanamsa);
+        let jd_ut = input.jd_ut;
 
         let node = match settings.node {
             NodeKind::True => swe::SE_TRUE_NODE,
@@ -219,19 +224,35 @@ impl Ephemeris {
 
         let houses = Self::houses(input, settings.house_system, zodiac_flag)?;
 
+        Ok(Raw {
+            bodies,
+            houses,
+            stamp: Self::stamp_in(&session, jd_ut),
+        })
+    }
+
+    pub(crate) fn stamp(
+        &self,
+        input: ChartInput,
+        settings: &Settings,
+    ) -> Result<Stamp, EphemerisError> {
+        let session = self.session(input, settings)?;
+        Ok(Self::stamp_in(&session, input.jd_ut))
+    }
+
+    /// The session holds the lock.
+    fn stamp_in(session: &Session, jd_ut: f64) -> Stamp {
         let mut version = Message::new();
         // SAFETY: the lock is held; the buffer is 256 bytes, as the library requires.
         let delta_t = unsafe {
             swe::swe_version(version.0.as_mut_ptr());
             swe::swe_deltat_ex(jd_ut, swe::SEFLG_SWIEPH, std::ptr::null_mut())
         };
-        Ok(Raw {
-            bodies,
-            houses,
-            ayanamsa,
+        Stamp {
+            ayanamsa: session.ayanamsa,
             delta_t_seconds: delta_t * 86400.0,
             version: version.text(),
-        })
+        }
     }
 
     /// Call only with the lock held.

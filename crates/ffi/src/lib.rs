@@ -6,15 +6,15 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use astro_core::{
-    Body, Chart, ChartInput, Condition, Ephemeris, EphemerisError, HoraryAnalysis, Part, Settings,
-    SignEvent,
+    Aspect, Body, Chart, ChartInput, ChartKind, ChartOutcome, Condition, Ephemeris, EphemerisError,
+    HoraryAnalysis, LinkError, OrbScheme, Part, ReturnMoment, SetError, Settings, Side, SignEvent,
 };
 use geo_time::{
     Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, TimeUnit, Zones,
 };
 use storage::{
-    Client, ClientDraft, Collection, ImportReport, Place, RecordFilter, SourceVersion, Store,
-    StoreError, TimeChoice,
+    ChartDraft, ChartSet, Client, ClientDraft, Collection, ImportReport, Place, RecordFilter,
+    SourceVersion, Store, StoreError, TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -55,7 +55,13 @@ pub enum EngineError {
     WrittenWrong,
     #[error("this is not a backup of this program, or the file is damaged")]
     BadBackup,
-    #[error("the database was made by a newer version of the program")]
+    #[error("this is not a set of charts, or the file is damaged")]
+    BadSet,
+    #[error("the charts depend on themselves")]
+    Cycle,
+    #[error("links between charts: {detail}")]
+    BadLinks { detail: String },
+    #[error("the file was made by a newer version of the program")]
     TooNew,
     #[error("storage: {detail}")]
     Storage { detail: String },
@@ -111,6 +117,8 @@ impl From<StoreError> for EngineError {
             StoreError::WrittenWrong => Self::WrittenWrong,
             StoreError::BadBackup => Self::BadBackup,
             StoreError::TooNew => Self::TooNew,
+            StoreError::BadSet => Self::BadSet,
+            StoreError::Links(e) => e.into(),
             StoreError::BadPlace => Self::BadPlace,
             StoreError::BadParent => Self::BadParent,
             StoreError::Database(_) | StoreError::Settings(_) | StoreError::Io(_) => {
@@ -118,6 +126,26 @@ impl From<StoreError> for EngineError {
                     detail: e.to_string(),
                 }
             }
+        }
+    }
+}
+
+impl From<LinkError> for EngineError {
+    fn from(e: LinkError) -> Self {
+        match e {
+            LinkError::Cycle { .. } => Self::Cycle,
+            _ => Self::BadLinks {
+                detail: e.to_string(),
+            },
+        }
+    }
+}
+
+impl From<SetError> for EngineError {
+    fn from(e: SetError) -> Self {
+        match e {
+            SetError::Links(e) => e.into(),
+            SetError::Ephemeris(e) => e.into(),
         }
     }
 }
@@ -199,6 +227,56 @@ impl Engine {
             input,
             &draft.settings,
         )?)
+    }
+
+    /// Every chart of a set, in the order given. One that fails takes only its dependents with it.
+    pub fn calculate_set(&self, charts: Vec<ChartDraft>) -> Result<Vec<ChartOutcome>> {
+        let specs = storage::specs(&charts)?;
+        Ok(astro_core::calculate_set(&self.ephemeris, &specs)?)
+    }
+
+    /// Charts that depend on this one, also through others.
+    pub fn dependents(&self, charts: Vec<ChartDraft>, id: u32) -> Result<Vec<u32>> {
+        Ok(astro_core::dependents(&storage::specs(&charts)?, id))
+    }
+
+    /// Charts that this one may be based on without a cycle.
+    pub fn possible_bases(&self, charts: Vec<ChartDraft>, id: u32) -> Result<Vec<u32>> {
+        Ok(astro_core::possible_bases(&storage::specs(&charts)?, id))
+    }
+
+    /// Returns around the event of a chart, up to `count` on each side.
+    pub fn returns_of(
+        &self,
+        charts: Vec<ChartDraft>,
+        id: u32,
+        count: u32,
+    ) -> Result<Vec<ReturnMoment>> {
+        let specs = storage::specs(&charts)?;
+        Ok(astro_core::returns_of(&self.ephemeris, &specs, id, count)?)
+    }
+
+    /// Aspects of the first chart to the second one, by the orbs of the first.
+    pub fn aspects_between(&self, first: Side, second: Side) -> Vec<Aspect> {
+        astro_core::aspects_between(&first, &second)
+    }
+
+    /// Orbs inside a chart of this kind as installed.
+    pub fn inner_orbs(&self, kind: ChartKind) -> OrbScheme {
+        kind.inner_orbs()
+    }
+
+    /// Orbs of a chart of this kind towards other charts as installed.
+    pub fn cross_orbs(&self, kind: ChartKind) -> OrbScheme {
+        kind.cross_orbs()
+    }
+
+    pub fn save_set(&self, set: ChartSet, file: String) -> Result<()> {
+        Ok(set.write(Path::new(&file))?)
+    }
+
+    pub fn open_set(&self, file: String) -> Result<ChartSet> {
+        Ok(ChartSet::read(Path::new(&file))?)
     }
 
     /// Ingresses, turns and exact aspects of the seven planets while they stay in their signs.

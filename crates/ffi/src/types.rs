@@ -454,3 +454,93 @@ pub struct ImportReport {
     pub changed: u32,
     pub deleted_here: u32,
 }
+
+#[uniffi::remote(Enum)]
+pub enum Period {
+    TropicalYear,
+    SiderealYear,
+    AnomalisticYear,
+    DraconicYear,
+    LunarYear,
+    TropicalMonth,
+    SiderealMonth,
+    AnomalisticMonth,
+    DraconicMonth,
+    SynodicMonth,
+    Day,
+    SiderealDay,
+    Hour,
+    TrueDay,
+}
+
+#[uniffi::remote(Enum)]
+pub enum ChartKind {
+    Natal,
+    Transit,
+    ReverseTransit,
+    Return {
+        planet: Body,
+        skip: i32,
+    },
+    Rudhyar,
+    Progression {
+        amount: f64,
+        unit: Period,
+        life_amount: f64,
+        life_unit: Period,
+    },
+    Direction {
+        degrees: f64,
+        period: Period,
+    },
+    ArcDirection {
+        planet: Body,
+        day_for_year: bool,
+    },
+    Composite,
+    Average,
+}
+
+#[uniffi::remote(Record)]
+pub struct ChartDraft {
+    pub id: u32,
+    pub kind: ChartKind,
+    pub bases: Vec<u32>,
+    pub converse: bool,
+    pub draft: ClientDraft,
+    pub jd_ut: Option<f64>,
+    pub cross_orbs: OrbScheme,
+}
+
+#[uniffi::remote(Record)]
+pub struct ChartSet {
+    pub charts: Vec<ChartDraft>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum ChartProblem {
+    Base { id: u32 },
+    NoReturn { planet: Body, next: Option<f64> },
+    BadNumbers,
+    Calculation { detail: String },
+}
+
+#[uniffi::remote(Enum)]
+pub enum ChartOutcome {
+    Ready { chart: Chart },
+    Failed { problem: ChartProblem },
+}
+
+#[uniffi::remote(Record)]
+pub struct ReturnMoment {
+    pub jd_ut: f64,
+    pub number: u32,
+    pub skip: i32,
+}
+
+#[uniffi::remote(Record)]
+pub struct Side {
+    pub kind: ChartKind,
+    pub chart: Chart,
+    pub cross_orbs: OrbScheme,
+}

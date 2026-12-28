@@ -7,17 +7,19 @@ final class AppModel {
     enum Sheet: Identifiable {
         case newChart
         case edit(OpenChart)
+        case addition(OpenChart)
         case newRecord
         case editRecord(Client)
         case review(Int64?)
         case export
-        case aspects(Chart)
+        case aspects([Aspect])
         case details(OpenChart)
 
         var id: String {
             switch self {
             case .newChart: "new chart"
             case .edit(let tab): "edit \(tab.id)"
+            case .addition(let tab): "addition \(tab.id)"
             case .newRecord: "new record"
             case .editRecord(let client): "record \(client.id)"
             case .review: "review"
@@ -138,7 +140,8 @@ final class AppModel {
 
     // MARK: Open charts
 
-    private func calculate(_ tab: OpenChart) {
+    func calculate(_ tab: OpenChart) {
+        guard !tab.isSet else { return calculateSet(tab) }
         do {
             let chart: Chart
             if tab.isUnsaved, let draft = tab.draft {
@@ -148,20 +151,22 @@ final class AppModel {
                 chart = try engine.chart(clientId: client.id)
                 // The first calculation writes the ephemeris version into the record.
                 let updated = try engine.client(id: client.id)
-                tab.client = updated
+                tab.selected.client = updated
                 if let index = everything.firstIndex(where: { $0.id == updated.id }) { everything[index] = updated }
             } else {
-                tab.state = .blocked
+                tab.selected.state = .blocked
+                tab.pairAspects = []
                 return
             }
             let events = try engine.signEvents(input: chart.input, settings: chart.settings)
-            tab.state = .ready(chart, events)
+            tab.selected.state = .ready(chart, events)
+            tab.pairAspects = chart.aspects
         } catch {
-            tab.state = .failed(message(for: error))
+            tab.selected.state = .failed(message(for: error))
         }
     }
 
-    private func add(_ tab: OpenChart) {
+    func add(_ tab: OpenChart) {
         calculate(tab)
         tabs.append(tab)
         activeID = tab.id
@@ -169,7 +174,9 @@ final class AppModel {
 
     /// Opens a record, or goes to its tab when it is open already.
     func open(_ id: Int64) {
-        if let tab = tabs.first(where: { $0.client?.id == id }) {
+        for tab in tabs {
+            guard let member = tab.members.first(where: { $0.client?.id == id }) else { continue }
+            select(member.id, in: tab)
             activeID = tab.id
             return
         }
@@ -200,14 +207,14 @@ final class AppModel {
     /// Changes only the open chart; the database waits for `writeToDatabase`.
     func change(_ tab: OpenChart, to draft: ClientDraft) {
         guard tab.draft != draft else { return }
-        tab.draft = draft
-        tab.isUnsaved = true
+        tab.selected.change(to: draft)
+        tab.isSetChanged = tab.isSet
         calculate(tab)
         keepTabs()
     }
 
     func shift(_ direction: Int32) {
-        guard let tab = active, var draft = tab.draft else { return }
+        guard let tab = active, tab.hasClock, var draft = tab.draft else { return }
         perform {
             draft.time = try engine.shiftTime(
                 time: draft.time, unit: shiftUnit, amount: direction * Int32(clamping: shiftAmount))
@@ -218,14 +225,15 @@ final class AppModel {
     /// Returns to what the database holds.
     func revert(_ tab: OpenChart) {
         guard let client = tab.client else { return }
-        tab.draft = ClientDraft(client)
-        tab.isUnsaved = false
+        tab.selected.draft = ClientDraft(client)
+        tab.selected.isUnsaved = false
+        tab.isSetChanged = tab.isSet
         calculate(tab)
         keepTabs()
     }
 
     func writeToDatabase(_ tab: OpenChart) {
-        guard let draft = tab.draft, tab.isUnsaved else { return }
+        guard let draft = tab.draft, tab.canWrite else { return }
         perform {
             let id: Int64
             if let client = tab.client {
@@ -235,8 +243,8 @@ final class AppModel {
                 id = try engine.addClient(
                     collectionId: collectionID, parentId: targetFolder, draft: draft)
             }
-            tab.client = try engine.client(id: id)
-            tab.isUnsaved = false
+            tab.selected.client = try engine.client(id: id)
+            tab.selected.isUnsaved = false
             calculate(tab)
             try reload()
             selection = id
@@ -262,25 +270,38 @@ final class AppModel {
     /// After a change in the database: open records show the new values, unsaved work stays.
     private func refreshTabs() {
         for tab in tabs {
-            guard let old = tab.client else { continue }
-            guard let new = try? engine.client(id: old.id) else {
-                tab.client = nil
-                tab.isUnsaved = tab.draft != nil
-                continue
+            var isStale = false
+            for index in tab.members.indices {
+                guard let old = tab.members[index].client else { continue }
+                guard let new = try? engine.client(id: old.id) else {
+                    // The record is gone; the chart stays if it can live without it.
+                    if !tab.members[index].isUnsaved { tab.members[index].savedMoment = old.jdUt }
+                    tab.members[index].client = nil
+                    tab.members[index].isUnsaved = tab.members[index].draft != nil
+                    continue
+                }
+                tab.members[index].client = new
+                if !tab.members[index].isUnsaved && new != old {
+                    isStale = isStale || new.differsInChart(from: old)
+                    tab.members[index].draft = ClientDraft(new)
+                }
             }
-            tab.client = new
-            if !tab.isUnsaved && new != old {
-                tab.draft = ClientDraft(new)
+            if isStale {
+                tab.isSetChanged = tab.isSet
                 calculate(tab)
             }
         }
-        tabs.removeAll { $0.client == nil && $0.draft == nil }
+        tabs.removeAll { tab in tab.members.allSatisfy { $0.client == nil && $0.draft == nil } }
         if active == nil { activeID = tabs.last?.id }
         keepTabs()
     }
 
     private func openTabs(_ list: OpenChartList) {
         for entry in list.entries {
+            if let set = entry.set {
+                if let tab = restore(set) { tabs.append(tab) }
+                continue
+            }
             let client = entry.clientID.flatMap { try? engine.client(id: $0) }
             if let draft = entry.draft {
                 tabs.append(OpenChart(draft: draft, client: client))
@@ -292,10 +313,12 @@ final class AppModel {
         activeID = tabs.indices.contains(list.active) ? tabs[list.active].id : tabs.last?.id
     }
 
-    private func keepTabs() {
+    func keepTabs() {
         guard let tabsFile else { return }
         let entries = tabs.map {
-            OpenChartList.Entry(clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil)
+            $0.isSet
+                ? OpenChartList.Entry(set: openList($0))
+                : OpenChartList.Entry(clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil)
         }
         let list = OpenChartList(
             entries: entries, active: tabs.firstIndex { $0.id == activeID } ?? 0)
@@ -444,5 +467,12 @@ extension ImportReport {
         if changed > 0 { lines.append("Изменились в источнике и ждут вашего решения: \(changed).") }
         if deletedHere > 0 { lines.append("Удалены здесь раньше и не возвращены: \(deletedHere).") }
         return lines.joined(separator: "\n")
+    }
+}
+
+extension Client {
+    /// Calculation itself writes the version of the ephemeris into the record; that is no change.
+    func differsInChart(from other: Client) -> Bool {
+        ClientDraft(self) != ClientDraft(other) || jdUt != other.jdUt || timeStatus != other.timeStatus
     }
 }

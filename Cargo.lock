@@ -724,6 +724,7 @@ dependencies = [
  "geo-time",
  "md5",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",

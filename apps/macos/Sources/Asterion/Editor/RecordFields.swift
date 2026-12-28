@@ -4,6 +4,8 @@ import SwiftUI
 struct RecordFields: View {
     let engine: Engine
     @Bindable var form: RecordForm
+    /// A chart of several others takes its time and place from them.
+    var hasMoment = true
 
     var body: some View {
         Form {
@@ -13,6 +15,18 @@ struct RecordFields: View {
                     ForEach(Sex.all, id: \.self) { Text($0.title) }
                 }
             }
+            if hasMoment { moment }
+            Section("Комментарий") {
+                TextField("Комментарий", text: $form.comment, axis: .vertical)
+                    .labelsHidden()
+                    .lineLimit(3...8)
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: form.timeKey) { form.refresh() }
+    }
+
+    @ViewBuilder private var moment: some View {
             Section("Место") {
                 CityField(engine: engine, form: form)
                 TextField("Широта", text: $form.latitude, prompt: Text("55°45′08″ N"))
@@ -44,13 +58,5 @@ struct RecordFields: View {
                 }
                 ResolutionRow(form: form)
             }
-            Section("Комментарий") {
-                TextField("Комментарий", text: $form.comment, axis: .vertical)
-                    .labelsHidden()
-                    .lineLimit(3...8)
-            }
-        }
-        .formStyle(.grouped)
-        .onChange(of: form.timeKey) { form.refresh() }
     }
 }

@@ -10,20 +10,26 @@ struct AspectStyle {
 
     private static let table: [Int: (String, String, Color, [Double])] = [
         0: ("Соединение", "☌", Palette.navy, []),
+        20: ("Полунонагон", "20", Palette.purple, []),
         30: ("Полусекстиль", "⚺", Palette.red, [2, 3]),
         36: ("Полуквинтиль", "⊥", Palette.green, []),
         40: ("Нонагон", "N", Palette.purple, []),
         45: ("Полуквадрат", "∠", Palette.navy, [7, 4]),
+        51: ("Септиль", "7", Palette.purple, [2, 3]),
         60: ("Секстиль", "⚹", Palette.red, []),
         72: ("Квинтиль", "Q", Palette.green, []),
         80: ("Бинонагон", "BN", Palette.purple, []),
         90: ("Квадрат", "□", Palette.navy, []),
         100: ("Сентагон", "S", Palette.purple, []),
+        103: ("Бисептиль", "2/7", Palette.purple, []),
         108: ("Полутораквинтиль", "∓", Palette.green, []),
         120: ("Тригон", "△", Palette.red, []),
+        129: ("Трисептиль", "3/7", Palette.purple, [2, 3]),
         135: ("Полутораквадрат", "⚼", Palette.navy, [7, 4]),
+        140: ("Квадронагон", "140", Palette.purple, []),
         144: ("Биквинтиль", "±", Palette.green, []),
         150: ("Квиконс", "⚻", Palette.red, [2, 3]),
+        160: ("Дополнение полунонагона", "160", Palette.purple, []),
         180: ("Оппозиция", "☍", Palette.navy, []),
     ]
 

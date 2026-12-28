@@ -1,12 +1,40 @@
 use serde::{Deserialize, Serialize};
 
 use crate::settings::AspectOrbs;
-use crate::{Body, OrbRule, Position, Settings, norm360, separation};
+use crate::{Body, Chart, OrbRule, OrbScheme, Position, Settings, norm360, separation};
 
 /// Degrees per day, the speed Sotis gives to house cusps.
 pub(crate) const CUSP_SPEED: f64 = 360.985_647;
-/// Both objects move for five seconds to tell applying from separating.
-const MOTION_STEP_DAYS: f64 = 5.0 / 86400.0;
+/// Objects of equal speed keep their distance; rounding must not look like motion.
+const STILL: f64 = 1e-11;
+
+/// How long, in days, each object moves to tell applying from separating.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Steps {
+    first: f64,
+    second: f64,
+}
+
+impl Steps {
+    pub const BOTH: Self = Self {
+        first: 5.0 / 86400.0,
+        second: 5.0 / 86400.0,
+    };
+    /// A chart of a moment of a life against a chart that stands still.
+    pub const FIRST_ONLY: Self = Self {
+        first: 1.0 / 86400.0,
+        second: 0.0,
+    };
+}
+
+pub(crate) struct Rules<'a> {
+    pub orbs: &'a OrbScheme,
+    pub within_signs: bool,
+    pub steps: Steps,
+}
+
+/// An object with its longitude and speed.
+type Mover = (PairMember, f64, f64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Motion {
@@ -79,25 +107,37 @@ pub fn pair_orbs(orbs: &AspectOrbs, rule: OrbRule, a: PairMember, b: PairMember)
 }
 
 /// Returns the first aspect of the scheme formed by two moving points (longitude, speed).
-pub fn test_aspect(
-    settings: &Settings,
-    a: (PairMember, f64, f64),
-    b: (PairMember, f64, f64),
-) -> Option<Aspect> {
+pub fn test_aspect(settings: &Settings, a: Mover, b: Mover) -> Option<Aspect> {
+    test(&inside(settings), a, b)
+}
+
+/// The rules inside one chart.
+fn inside(settings: &Settings) -> Rules<'_> {
+    Rules {
+        orbs: &settings.orbs,
+        within_signs: settings.major_aspects_within_signs,
+        steps: Steps::BOTH,
+    }
+}
+
+fn test(rules: &Rules, a: Mover, b: Mover) -> Option<Aspect> {
     let distance = separation(a.1, b.1);
-    let later = separation(a.1 + a.2 * MOTION_STEP_DAYS, b.1 + b.2 * MOTION_STEP_DAYS);
-    let scheme = &settings.orbs;
+    let later = separation(
+        a.1 + a.2 * rules.steps.first,
+        b.1 + b.2 * rules.steps.second,
+    );
+    let scheme = rules.orbs;
     let (row, orb, separating_limit) = scheme.aspects.iter().find_map(|row| {
         let (applying, separating) = pair_orbs(row, scheme.rule, a.0, b.0);
         let orb = (row.angle - distance).abs();
         (orb < applying).then_some((row, orb, separating))
     })?;
 
-    let applies = (row.angle - later).abs() < orb;
+    let applies = (row.angle - later).abs() < orb - STILL;
     if !applies && orb > separating_limit {
         return None;
     }
-    if settings.major_aspects_within_signs && row.angle % 30.0 == 0.0 {
+    if rules.within_signs && row.angle % 30.0 == 0.0 {
         let sign = |x: f64| (norm360(x) / 30.0).floor() * 30.0;
         if separation(sign(a.1), sign(b.1)) != row.angle {
             return None;
@@ -117,11 +157,27 @@ pub fn test_aspect(
     })
 }
 
-pub(crate) fn find(positions: &[Position], cusps: &[f64; 12], settings: &Settings) -> Vec<Aspect> {
-    let bodies: Vec<_> = positions
+fn bodies(positions: &[Position]) -> Vec<Mover> {
+    positions
         .iter()
         .map(|p| (PairMember::Body(p.body), p.longitude, p.speed))
+        .collect()
+}
+
+fn to_cusps(rules: &Rules, bodies: &[Mover], cusps: &[f64; 12]) -> Vec<Aspect> {
+    let cusps = (1..).zip(cusps);
+    let cusps: Vec<Mover> = cusps
+        .map(|(n, &cusp)| (PairMember::Cusp(n), cusp, CUSP_SPEED))
         .collect();
+    let pairs = bodies
+        .iter()
+        .flat_map(|a| cusps.iter().map(move |b| (*a, *b)));
+    pairs.filter_map(|(a, b)| test(rules, a, b)).collect()
+}
+
+pub(crate) fn find(positions: &[Position], cusps: &[f64; 12], settings: &Settings) -> Vec<Aspect> {
+    let rules = inside(settings);
+    let bodies = bodies(positions);
     let mut found = Vec::new();
     for (i, &a) in bodies.iter().enumerate() {
         for &b in &bodies[i + 1..] {
@@ -132,15 +188,19 @@ pub(crate) fn find(positions: &[Position], cusps: &[f64; 12], settings: &Setting
                     PairMember::Body(Body::SouthNode),
                 )
             {
-                found.extend(test_aspect(settings, a, b));
+                found.extend(test(&rules, a, b));
             }
         }
     }
-    for &a in &bodies {
-        for (n, &cusp) in cusps.iter().enumerate() {
-            let b = (PairMember::Cusp(n as u8 + 1), cusp, CUSP_SPEED);
-            found.extend(test_aspect(settings, a, b));
-        }
-    }
+    found.extend(to_cusps(&rules, &bodies, cusps));
+    found
+}
+
+/// Every object of one chart against every object and cusp of another.
+pub(crate) fn cross(rules: &Rules, first: &Chart, second: &Chart) -> Vec<Aspect> {
+    let (from, to) = (bodies(&first.positions), bodies(&second.positions));
+    let pairs = from.iter().flat_map(|a| to.iter().map(move |b| (*a, *b)));
+    let mut found: Vec<_> = pairs.filter_map(|(a, b)| test(rules, a, b)).collect();
+    found.extend(to_cusps(rules, &from, &second.houses.cusps));
     found
 }

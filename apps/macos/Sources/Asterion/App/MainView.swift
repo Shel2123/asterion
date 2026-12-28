@@ -12,6 +12,10 @@ struct MainView: View {
                 Divider()
             }
             if let tab = model.active {
+                if tab.isSet {
+                    SetBar(model: model, tab: tab)
+                    Divider()
+                }
                 DetailView(model: model, tab: tab)
             } else {
                 ContentUnavailableView {
@@ -24,7 +28,7 @@ struct MainView: View {
             }
         }
         .frame(minWidth: 1180, minHeight: 700)
-        .navigationTitle(model.active?.title ?? "Asterion")
+        .navigationTitle(model.active?.tabTitle ?? "Asterion")
         .toolbar { toolbar }
         .overlay {
             if model.isBusy {
@@ -35,11 +39,12 @@ struct MainView: View {
             switch sheet {
             case .newChart: EditorView(model: model, target: .newChart)
             case .edit(let tab): EditorView(model: model, target: .chart(tab))
+            case .addition(let tab): EditorView(model: model, target: .addition(tab))
             case .newRecord: EditorView(model: model, target: .newRecord)
             case .editRecord(let client): EditorView(model: model, target: .record(client))
             case .export: ExportView(model: model)
             case .review(let id): ReviewView(model: model, first: id)
-            case .aspects(let chart): InfoSheet(title: "Список аспектов") { AspectsTable(chart: chart) }
+            case .aspects(let list): InfoSheet(title: "Список аспектов") { AspectsTable(aspects: list) }
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
             }
         }
@@ -52,7 +57,7 @@ struct MainView: View {
                 .help("База данных, ⌘B")
         }
         ToolbarItemGroup {
-            TimeShiftControl(model: model).disabled(model.active?.draft == nil)
+            TimeShiftControl(model: model).disabled(model.active?.hasClock != true)
             Button("Карта на сейчас", systemImage: "clock") { model.openNow() }
                 .help("Карта на сейчас, ⇧⌘N")
             Button("Создать карту", systemImage: "plus") { model.sheet = .newChart }
@@ -60,6 +65,11 @@ struct MainView: View {
             Button("Изменить карту", systemImage: "pencil") { model.active.map { model.sheet = .edit($0) } }
                 .help("Изменить карту, ⌘E")
                 .disabled(model.active == nil)
+            Button("Добавить карту в круг", systemImage: "plus.circle") {
+                model.active.map { model.sheet = .addition($0) }
+            }
+            .help("Транзит, соляр, вторая карта…, ⇧⌘A")
+            .disabled(model.active?.chart == nil)
             Button("Анализ хорара", systemImage: "scope") { openWindow(id: "horary") }
                 .help("Анализ хорара, ⇧⌘H")
                 .disabled(model.active?.chart == nil)
@@ -67,7 +77,7 @@ struct MainView: View {
                 model.active.map(model.writeToDatabase)
             }
             .help("Записать в базу данных, ⌘S")
-            .disabled(model.active?.isUnsaved != true)
+            .disabled(model.active?.canWrite != true)
         }
     }
 }

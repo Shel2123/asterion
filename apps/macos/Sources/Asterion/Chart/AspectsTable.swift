@@ -2,7 +2,7 @@ import EngineBindings
 import SwiftUI
 
 struct AspectsTable: View {
-    let chart: Chart
+    let aspects: [Aspect]
     @State private var showsMinor = true
 
     var body: some View {
@@ -22,7 +22,7 @@ struct AspectsTable: View {
     }
 
     private var visible: [Aspect] {
-        chart.aspects.filter { showsMinor || AspectStyle.isMajor($0.angle) }
+        aspects.filter { showsMinor || AspectStyle.isMajor($0.angle) }
     }
 }
 

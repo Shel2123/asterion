@@ -16,3 +16,4 @@
 *.usr
 *.flo
 /private
+*.asterion

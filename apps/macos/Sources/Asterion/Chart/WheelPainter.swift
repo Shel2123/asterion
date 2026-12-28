@@ -12,7 +12,7 @@ struct WheelPainter {
     // Parts of the whole radius.
     private let label = 0.95
     private let ringOuter = 0.875
-    private let ringInner = 0.765
+    static let ringInner = 0.765
     private let glyphAt = 0.635
     private let aspectCircle = 0.535
 
@@ -25,46 +25,51 @@ struct WheelPainter {
 
     func draw(in context: inout GraphicsContext) {
         drawSigns(&context)
-        drawHouses(&context)
-        drawAspects(&context)
+        drawHouses(&context, from: aspectCircle)
+        drawAspects(&context, chart.aspects, from: chart, to: chart, at: aspectCircle)
         drawBodies(&context)
     }
 
-    private func at(_ longitude: Double, _ part: Double) -> CGPoint {
+    func at(_ longitude: Double, _ part: Double) -> CGPoint {
         layout.point(longitude, radius: radius * part, center: center)
     }
 
-    private func at(turn: Double, _ part: Double) -> CGPoint {
+    func at(turn: Double, _ part: Double) -> CGPoint {
         layout.point(turn: turn, radius: radius * part, center: center)
     }
 
-    private func circle(_ part: Double) -> Path {
+    func circle(_ part: Double) -> Path {
         let r = radius * part
         return Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r))
     }
 
-    private func line(_ longitude: Double, from: Double, to: Double) -> Path {
+    func disc(_ point: CGPoint, _ part: Double) -> Path {
+        let r = radius * part
+        return Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r))
+    }
+
+    func line(_ longitude: Double, from: Double, to: Double) -> Path {
         Path { $0.move(to: at(longitude, from)); $0.addLine(to: at(longitude, to)) }
     }
 
     private func sector(from start: Double) -> Path {
         Path { path in
             let steps = stride(from: start, through: start + 30, by: 1)
-            path.addLines(steps.map { at($0, ringOuter) } + steps.reversed().map { at($0, ringInner) })
+            path.addLines(steps.map { at($0, ringOuter) } + steps.reversed().map { at($0, Self.ringInner) })
             path.closeSubpath()
         }
     }
 
-    private func symbol(_ text: String, _ size: Double) -> Text {
+    func symbol(_ text: String, _ size: Double) -> Text {
         Text(text).font(.custom("Apple Symbols", fixedSize: radius * size))
     }
 
-    private func number(_ text: String, _ size: Double, _ weight: Font.Weight = .medium) -> Text {
+    func number(_ text: String, _ size: Double, _ weight: Font.Weight = .medium) -> Text {
         Text(text).font(.system(size: radius * size, weight: weight)).monospacedDigit()
     }
 
-    private func drawSigns(_ context: inout GraphicsContext) {
-        context.fill(circle(ringInner), with: .color(Palette.paper))
+    func drawSigns(_ context: inout GraphicsContext) {
+        context.fill(circle(Self.ringInner), with: .color(Palette.paper))
         for sign in 0..<12 {
             let start = Double(sign) * 30
             let path = sector(from: start)
@@ -72,7 +77,7 @@ struct WheelPainter {
             context.stroke(path, with: .color(Palette.paper), lineWidth: 1.5)
             context.draw(
                 symbol(ZodiacDegree.glyphs[sign], 0.105).foregroundStyle(.white),
-                at: at(turn: middle(start), (ringOuter + ringInner) / 2))
+                at: at(turn: middle(start), (ringOuter + Self.ringInner) / 2))
         }
     }
 
@@ -83,7 +88,7 @@ struct WheelPainter {
         return (from + (to < from ? to + 360 : to)) / 2
     }
 
-    private func drawHouses(_ context: inout GraphicsContext) {
+    func drawHouses(_ context: inout GraphicsContext, from inside: Double) {
         for (index, cusp) in chart.houses.cusps.enumerated() {
             let color =
                 switch index {
@@ -92,7 +97,7 @@ struct WheelPainter {
                 default: Palette.faint
                 }
             let isAngle = index % 3 == 0
-            for (from, to) in [(aspectCircle, ringInner), (ringOuter, ringOuter + 0.025)] {
+            for (from, to) in [(inside, Self.ringInner), (ringOuter, ringOuter + 0.025)] {
                 context.stroke(
                     line(cusp, from: from, to: to), with: .color(color), lineWidth: isAngle ? 2.2 : 0.9)
             }
@@ -108,13 +113,17 @@ struct WheelPainter {
         return !a.isPoint && (!b.isPoint || b == .lilith)
     }
 
-    private func drawAspects(_ context: inout GraphicsContext) {
+    /// Lines from the objects of one chart to those of the other, or inside one chart.
+    func drawAspects(
+        _ context: inout GraphicsContext, _ aspects: [Aspect], from first: Chart, to second: Chart,
+        at aspectCircle: Double
+    ) {
         context.stroke(circle(aspectCircle), with: .color(Palette.faint))
         let unit = max(radius / 330, 0.6)
         var marks: [(AspectStyle, CGPoint)] = []
-        for aspect in chart.aspects where hasLine(aspect) {
+        for aspect in aspects where hasLine(aspect) {
             guard case .body(let a) = aspect.first, case .body(let b) = aspect.second,
-                let from = longitude(a), let to = longitude(b), aspect.angle > 0
+                let from = longitude(a, in: first), let to = longitude(b, in: second), aspect.angle > 0
             else { continue }
             let style = AspectStyle(angle: aspect.angle)
             let (start, end) = (at(from, aspectCircle), at(to, aspectCircle))
@@ -172,7 +181,7 @@ struct WheelPainter {
         }
     }
 
-    private func longitude(_ body: Body) -> Double? {
+    private func longitude(_ body: Body, in chart: Chart) -> Double? {
         chart.positions.first { $0.body == body }?.longitude
     }
 }

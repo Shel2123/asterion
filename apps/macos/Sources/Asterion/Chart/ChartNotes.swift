@@ -15,7 +15,12 @@ struct ChartNotes: View {
         VStack(spacing: 4) {
             Text(tab.title).font(.title3.bold()).lineLimit(1)
             Text(details).lineLimit(2).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            if let client = tab.client {
+            if case .return = tab.selected.kind {
+                ReturnChooser(model: model, tab: tab)
+            } else if let moment = tab.selected.moment, !tab.selected.kind.isMean {
+                Text("Момент карты: \(moment)").monospacedDigit()
+            }
+            if let client = tab.client, tab.selected.kind == .natal {
                 if tab.isUnsaved {
                     note("Изменено, в базе прежние данные", "pencil.circle", "Вернуть") { model.revert(tab) }
                 } else if client.timeStatus == .unverified {

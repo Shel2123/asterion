@@ -7,6 +7,19 @@ struct OpenChartList: Codable {
         var clientID: Int64?
         /// Only for charts with changes that are not in the database.
         var draft: ClientDraft?
+        /// Only for tabs with several charts.
+        var set: OpenSet?
+    }
+
+    /// What a tab knows about its set besides the set itself.
+    struct OpenSet: Codable {
+        var charts: ChartSet
+        /// Records of the database behind the charts.
+        var clients: [UInt32: Int64]
+        var selected: UInt32
+        var pair: OpenChart.Pair
+        var file: URL?
+        var isChanged: Bool
     }
 
     var entries: [Entry] = []

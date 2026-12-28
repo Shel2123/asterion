@@ -57,7 +57,7 @@ enum ReportRenderer {
         info.orientation = .portrait
         guard let operation = document.printOperation(for: info, scalingMode: .pageScaleDownToFit, autoRotate: false)
         else { throw Failure.notDrawn }
-        operation.jobTitle = report.tab.title
+        operation.jobTitle = report.tab.tabTitle
         operation.run()
     }
 

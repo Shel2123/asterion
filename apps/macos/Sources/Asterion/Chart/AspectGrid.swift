@@ -3,8 +3,11 @@ import SwiftUI
 
 /// Columns are bodies, rows are cusps or bodies.
 struct AspectGrid: View {
-    let chart: Chart
+    let aspects: [Aspect]
+    let columns: [Planet]
     let rows: [PairMember]
+
+    static let cusps: [PairMember] = (1...12).map { .cusp($0) }
 
     private struct Pair: Hashable {
         let first, second: PairMember
@@ -12,19 +15,19 @@ struct AspectGrid: View {
 
     var body: some View {
         let found = Dictionary(
-            chart.aspects.map { (Pair(first: $0.first, second: $0.second), $0) }, uniquingKeysWith: { a, _ in a })
+            aspects.map { (Pair(first: $0.first, second: $0.second), $0) }, uniquingKeysWith: { a, _ in a })
         Grid(horizontalSpacing: 1, verticalSpacing: 1) {
             GridRow {
                 Color.clear.frame(width: 24, height: 19)
-                ForEach(chart.positions, id: \.body) { p in
-                    Glyph.planet(p.body, size: 15).frame(width: 19, height: 19).help(p.body.title)
+                ForEach(columns, id: \.self) { body in
+                    Glyph.planet(body, size: 15).frame(width: 19, height: 19).help(body.title)
                 }
             }
             ForEach(rows, id: \.self) { row in
                 GridRow {
                     header(row).frame(width: 24, height: 19, alignment: .trailing)
-                    ForEach(chart.positions, id: \.body) { p in
-                        cell(found[Pair(first: .body(p.body), second: row)])
+                    ForEach(columns, id: \.self) { body in
+                        cell(found[Pair(first: .body(body), second: row)])
                     }
                 }
             }
@@ -45,11 +48,20 @@ struct AspectGrid: View {
             if let aspect {
                 let style = AspectStyle(angle: aspect.angle)
                 AspectSymbol(style: style, size: 16)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                     .help(
                         "\(aspect.first.title) — \(aspect.second.title)\n\(style.title), \(Degrees.short(aspect.orb)), "
                             + (aspect.motion == .applying ? "сходится" : "расходится"))
             }
         }
         .frame(width: 19, height: 19)
+    }
+}
+
+extension AspectGrid {
+    /// Aspects inside one chart.
+    init(chart: Chart, rows: [PairMember]) {
+        self.init(aspects: chart.aspects, columns: chart.positions.map(\.body), rows: rows)
     }
 }

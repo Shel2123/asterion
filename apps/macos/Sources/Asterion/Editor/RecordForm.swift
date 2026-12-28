@@ -64,6 +64,12 @@ final class RecordForm {
     init(engine: Engine, draft: ClientDraft) {
         self.engine = engine
         settings = draft.settings
+        fill(draft)
+    }
+
+    /// Replaces everything on the form.
+    func fill(_ draft: ClientDraft) {
+        settings = draft.settings
         name = draft.name
         sex = draft.sex
         comment = draft.comment

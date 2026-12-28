@@ -28,7 +28,7 @@ extension AppModel {
     }
 
     private func save(as type: UTType, _ draw: (ReportPages) throws -> Data) {
-        guard let report, let file = FilePanel.save(report.tab.title, as: type) else { return }
+        guard let report, let file = FilePanel.save(report.tab.tabTitle, as: type) else { return }
         perform { try draw(report).write(to: file, options: .atomic) }
     }
 }

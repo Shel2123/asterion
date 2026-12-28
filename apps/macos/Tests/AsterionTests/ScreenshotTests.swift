@@ -26,12 +26,13 @@ struct ScreenshotTests {
             try await shoot(
                 MainView(model: model), CGSize(width: 1180, height: 700), "main-small-\(index)", in: folder)
         }
+        try await shootSets(model, in: folder)
         model.activeID = model.tabs.first { $0.title.contains("Sotis") }?.id
         let tab = try #require(model.active)
         let chart = try #require(tab.chart)
         let client = try #require(tab.client)
         try await shoot(DatabaseView(model: model), CGSize(width: 1040, height: 640), "database", in: folder)
-        try await shoot(AspectsTable(chart: chart), CGSize(width: 520, height: 820), "aspects", in: folder)
+        try await shoot(AspectsTable(aspects: chart.aspects), CGSize(width: 520, height: 820), "aspects", in: folder)
         try await shoot(DetailsForm(tab: tab), CGSize(width: 520, height: 820), "details", in: folder)
         try await shoot(
             EditorView(model: model, target: .chart(tab)), CGSize(width: 640, height: 700), "editor", in: folder)
@@ -76,6 +77,32 @@ struct ScreenshotTests {
                 ReviewView(model: model, first: client.id), CGSize(width: 860, height: 600),
                 "review-\(client.id)", in: folder)
         }
+    }
+
+    /// A birth with a transit, a solar return and a direction, added one by one.
+    private func shootSets(_ model: AppModel, in folder: URL) async throws {
+        let source = try #require(model.tabs.first { $0.chart != nil }?.draft)
+        model.openDraft(source)
+        let tab = try #require(model.active)
+        let now = try model.engine.timeAt(jdUt: 2_461_400, zone: "Europe/Moscow")
+        for (kind, name) in [
+            (ChartKind.transit, "transit"), (.return(planet: .sun, skip: 0), "solar"),
+            (.direction(degrees: 1, period: .tropicalYear), "direction"), (.composite, "composite"),
+        ] {
+            var draft = source
+            (draft.name, draft.time) = ("", now)
+            draft.settings.orbs = model.engine.innerOrbs(kind: kind)
+            let bases: [UInt32] = kind == .composite ? [1, 2] : [1]
+            model.put(ChartLink(kind: kind, bases: bases, crossOrbs: model.engine.crossOrbs(kind: kind)), draft, in: tab)
+            try await shoot(MainView(model: model), CGSize(width: 1440, height: 830), "set-\(name)", in: folder)
+            try await shoot(EditorView(model: model, target: .chart(tab)), CGSize(width: 640, height: 700), "link-\(name)", in: folder)
+        }
+        try await shoot(EditorView(model: model, target: .addition(tab)), CGSize(width: 640, height: 700), "link-new", in: folder)
+        try await shoot(DetailsForm(tab: tab), CGSize(width: 520, height: 820), "set-details", in: folder)
+        guard let chart = tab.chart else { return }
+        let report = ReportPages(engine: model.engine, tab: tab, chart: chart, events: [], equalHouses: true)
+        try ReportRenderer.pdf(report).write(to: folder.appending(path: "report-set.pdf"))
+        model.close(tab)
     }
 
     private func shoot(_ view: some View, _ size: CGSize, _ name: String, in folder: URL) async throws {
