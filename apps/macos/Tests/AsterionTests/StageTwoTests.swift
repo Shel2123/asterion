@@ -41,6 +41,18 @@ struct StageTwoTests {
 
     // MARK: Database
 
+    @Test func aMessageIsShownOnlyInTheWindowInUse() throws {
+        let model = try model()
+        model.messageWindow = .database
+        // There is no such record.
+        model.delete(-1)
+        #expect(model.isShown(\.errorText, in: .database))
+        #expect(!model.isShown(\.errorText, in: .main))
+        model.messageWindow = .main
+        #expect(model.isShown(\.errorText, in: .main))
+        #expect(!model.isShown(\.errorText, in: .database))
+    }
+
     @Test func cutLeavesTheRecordUntilItIsPasted() throws {
         let model = try model()
         let first = model.collectionID

@@ -46,7 +46,7 @@ struct DatabaseView: View {
             }
         }
         .frame(minWidth: 900, minHeight: 480)
-        .searchable(text: $model.search, prompt: "Имя, дата, комментарий")
+        .searchable(text: $model.search, isPresented: $model.isSearching, prompt: "Имя, дата, комментарий")
         .toolbar { toolbar }
         .sheet(item: $prompt) { prompt in
             NameSheet(prompt: prompt) { name in apply(prompt, name) }
@@ -59,6 +59,7 @@ struct DatabaseView: View {
             case .export: ExportView(model: model)
             }
         }
+        .messages(of: model, in: .database) { editor = .review(nil) }
         .confirmationDialog(
             "Удалить «\(deleting?.name ?? "")»?", isPresented: $deleting.isPresent, presenting: deleting
         ) { client in
@@ -119,7 +120,7 @@ struct DatabaseView: View {
     private var table: some View {
         Table(model.nodes, children: \.children, selection: $model.selection, columnCustomization: $columns) {
             TableColumn("Имя / Событие") { (node: RecordNode) in NameCell(client: node.client) }
-                .width(min: 180, ideal: 260)
+                .width(min: 160, ideal: 210)
                 .customizationID("name")
                 .disabledCustomizationBehavior(.visibility)
             TableColumn("Дата и время") { node in

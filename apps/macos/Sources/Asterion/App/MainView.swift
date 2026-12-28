@@ -43,18 +43,7 @@ struct MainView: View {
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
             }
         }
-        .alert("Не получилось", isPresented: $model.errorText.isPresent) {
-        } message: {
-            Text(model.errorText ?? "")
-        }
-        .alert("Готово", isPresented: $model.notice.isPresent) {
-            if model.reviewCount > 0 {
-                Button("Проверить время") { model.sheet = .review(nil) }
-            }
-            Button("Закрыть", role: .cancel) {}
-        } message: {
-            Text(model.notice ?? "")
-        }
+        .messages(of: model, in: .main) { model.sheet = .review(nil) }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {

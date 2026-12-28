@@ -54,6 +54,11 @@ struct AppCommands: Commands {
             Button("Копировать рисунок") { model.copyPicture() }
                 .disabled(model.active?.chart == nil)
         }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Найти в базе данных", action: find)
+                .keyboardShortcut("f")
+        }
         CommandGroup(before: .toolbar) {
             Toggle("Равные дома на круге", isOn: $equalHouses)
             Divider()
@@ -78,6 +83,13 @@ struct AppCommands: Commands {
             Button("Данные и расчёт карты") { model.active.map { model.sheet = .details($0) } }
                 .disabled(model.active?.chart == nil)
         }
+    }
+
+    private func find() {
+        openWindow(id: "database")
+        // A field that has lost the focus gets it back only after a change.
+        model.isSearching = false
+        Task { model.isSearching = true }
     }
 
     private func importSotis() {

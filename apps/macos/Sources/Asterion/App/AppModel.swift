@@ -51,6 +51,10 @@ final class AppModel {
     var sheet: Sheet?
     var errorText: String?
     var notice: String?
+    /// Where the two texts above are shown: the window used last.
+    var messageWindow = MessageWindow.main
+    /// The field of the quick search in the database window has the focus.
+    var isSearching = false
 
     /// Nil in tests: nothing is kept between launches.
     @ObservationIgnored private let tabsFile: URL?

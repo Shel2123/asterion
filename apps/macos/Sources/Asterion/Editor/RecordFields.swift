@@ -19,7 +19,8 @@ struct RecordFields: View {
                 TextField("Долгота", text: $form.longitude, prompt: Text("37°36′56″ E"))
                 PlaceMap(
                     latitude: form.coordinates?.latitude ?? 50,
-                    longitude: form.coordinates?.longitude ?? 30
+                    longitude: form.coordinates?.longitude ?? 30,
+                    hasMark: form.coordinates != nil
                 ) { form.setPlace(name: nil, latitude: $0, longitude: $1) }
                 .frame(height: 170)
                 .clipShape(.rect(cornerRadius: 8))

@@ -2,8 +2,11 @@ import SwiftUI
 
 /// Offline map with one mark. With `onPick` a click moves the mark.
 struct PlaceMap: View {
+    /// The middle of the map; the mark is there too.
     let latitude: Double
     let longitude: Double
+    /// False while no place is chosen.
+    var hasMark = true
     var onPick: ((_ latitude: Double, _ longitude: Double) -> Void)?
 
     /// Points per degree.
@@ -20,6 +23,7 @@ struct PlaceMap: View {
                 let land = WorldOutline.path.applying(transform)
                 context.fill(land, with: .color(Palette.ring), style: FillStyle(eoFill: true))
                 context.stroke(land, with: .color(Palette.line), lineWidth: 0.7)
+                guard hasMark else { return }
                 let mark = CGPoint(x: longitude, y: -latitude).applying(transform)
                 context.fill(dot(mark, 7), with: .color(.white))
                 context.fill(dot(mark, 5), with: .color(Palette.hard))
@@ -36,6 +40,8 @@ struct PlaceMap: View {
                     .onEnded { zoom(by: $0.magnification) }
             )
             .onTapGesture { pick($0, transform) }
+            .accessibilityElement()
+            .accessibilityLabel("Карта места")
         }
         .overlay(alignment: .bottomTrailing) {
             HStack {
@@ -46,7 +52,6 @@ struct PlaceMap: View {
             .padding(8)
         }
         .onChange(of: [latitude, longitude]) { pan = .zero }
-        .accessibilityLabel("Карта места")
     }
 
     private func transform(for size: CGSize) -> CGAffineTransform {
