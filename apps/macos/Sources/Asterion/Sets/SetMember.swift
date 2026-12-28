@@ -47,6 +47,9 @@ struct SetMember: Identifiable {
         return TimeText.full(time.local)
     }
 
+    /// The title that tells apart two unnamed charts of one kind.
+    var listTitle: String { title == titleBesideKind ? title : "\(title), \(titleBesideKind)" }
+
     /// `25.12.2026 06:54:28 [+03:00], 55°45′08″ с. ш. …, Москва`
     var details: String {
         guard !kind.isMean else { return moment.map { "Среднее время: \($0)" } ?? "" }

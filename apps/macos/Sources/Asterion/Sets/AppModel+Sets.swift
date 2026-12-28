@@ -158,8 +158,8 @@ extension AppModel {
         perform {
             let dependents = try engine.dependents(charts: drafts(of: tab), id: id)
             guard dependents.isEmpty else {
-                let names = dependents.compactMap { tab.member($0) }.map { "«\($0.title)»" }.joined(separator: ", ")
-                errorText = "Карту «\(member.title)» убрать нельзя, от неё зависят: \(names). "
+                let names = dependents.compactMap { tab.member($0) }.map { "«\($0.listTitle)»" }.joined(separator: ", ")
+                errorText = "Карту «\(member.listTitle)» убрать нельзя, от неё зависят: \(names). "
                     + "Сначала уберите их или выберите им другую опорную карту."
                 return
             }

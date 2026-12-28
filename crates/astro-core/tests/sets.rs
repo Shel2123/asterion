@@ -467,6 +467,54 @@ fn a_composite_follows_both_charts() {
 
 // Aspects between charts
 
+#[test]
+fn a_middle_across_the_first_degree_of_aries_is_near_it() {
+    // 10.03.2026 and 05.04.2026: the Sun on both sides of 0 degrees.
+    let mut set = [
+        natal(1),
+        natal(2),
+        spec(3, ChartKind::Composite, &[1, 2], input(0.0, MOSCOW)),
+    ];
+    set[0].event.jd_ut = 2_461_109.5;
+    set[1].event.jd_ut = 2_461_135.5;
+    let charts = charts(&set);
+    let suns = [0, 1].map(|i| lon(&charts[i], Body::Sun));
+    assert!(suns[0] > 340.0 && suns[1] < 20.0);
+    close(
+        lon(&charts[2], Body::Sun),
+        (suns[0] + suns[1] + 360.0) / 2.0,
+        1e-9,
+    );
+}
+
+#[test]
+fn derived_charts_work_beyond_the_polar_circle() {
+    const MURMANSK: (f64, f64) = (68.97, 33.08);
+    let mut birth = natal(1);
+    birth.event = input(BIRTH, MURMANSK);
+    let event = input(EVENT, MURMANSK);
+    let kinds = [
+        ChartKind::Transit,
+        solar(2, 1).kind,
+        ChartKind::Rudhyar,
+        DEGREE_A_YEAR,
+    ];
+    let mut set = vec![birth];
+    for (id, kind) in (2..).zip(kinds) {
+        set.push(spec(id, kind, &[1], event));
+    }
+    set.push(spec(6, ChartKind::Composite, &[1, 2], event));
+    for chart in charts(&set) {
+        assert!(chart.houses.is_fallback());
+        assert!(chart.houses.cusps.iter().all(|c| (0.0..360.0).contains(c)));
+        close(
+            chart.houses.cusps[6],
+            norm360(chart.houses.cusps[0] + 180.0),
+            1e-6,
+        );
+    }
+}
+
 fn side(spec: &ChartSpec, chart: &Chart) -> Side {
     let set = match spec.kind.orb_set() {
         OrbSet::Natal => OrbSet::Synastry,

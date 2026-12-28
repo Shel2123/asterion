@@ -33,7 +33,7 @@ struct SetFirstPage: View {
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: .infinity)
             if let first = tab.member(pair.first), let second = tab.member(pair.second) {
-                Text("Линии: \(first.title) → \(second.title)").font(.system(size: 9)).foregroundStyle(Palette.faint)
+                Text("Линии: \(first.listTitle) → \(second.listTitle)").font(.system(size: 9)).foregroundStyle(Palette.faint)
             }
         }
     }

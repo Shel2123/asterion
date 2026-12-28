@@ -56,7 +56,7 @@ struct LinkFields: View {
                     }
                 }
         } footer: {
-            Text("Или введите имя, место и время на вкладке «Данные».")
+            Text("Или введите имя, место и время на вкладке «Данные».").frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -71,7 +71,7 @@ struct LinkFields: View {
                 form.refresh()
             }
         } footer: {
-            Text("Место, дата и время события вводятся на вкладке «Данные».")
+            Text("Место, дата и время события вводятся на вкладке «Данные».").frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -90,7 +90,7 @@ struct LinkFields: View {
         } header: {
             Text("Опорные карты, две или больше")
         } footer: {
-            Text("Время и место считаются как среднее опорных карт.")
+            Text("Время и место считаются как среднее опорных карт.").frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

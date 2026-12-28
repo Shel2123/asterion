@@ -49,7 +49,7 @@ struct PairPanel: View {
         GridRow {
             Text(title)
             Picker(title, selection: Binding(get: { value }, set: choose)) {
-                ForEach(tab.members) { Text($0.title).tag($0.id) }
+                ForEach(tab.members) { Text($0.listTitle).tag($0.id) }
             }
             .labelsHidden()
         }
