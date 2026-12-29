@@ -16,13 +16,13 @@ struct ChartTabs: View {
         .confirmationDialog(
             "Закрыть «\(closing?.tabTitle ?? "")»?", isPresented: $closing.isPresent, presenting: closing
         ) { tab in
-            Button(tab.isSet ? "Сохранить набор и закрыть" : "Записать в базу и закрыть") {
-                if tab.isSet { model.saveSet(tab) } else { model.writeToDatabase(tab) }
+            Button(tab.keepsFile ? "Сохранить в файл и закрыть" : "Записать в базу и закрыть") {
+                if tab.keepsFile { model.saveSet(tab) } else { model.writeToDatabase(tab) }
                 if !tab.isLost { model.close(tab) }
             }
             Button("Закрыть без записи", role: .destructive) { model.close(tab) }
         } message: { tab in
-            Text(tab.isSet ? "Набор карт не сохранён в файл." : "Изменения не записаны в базу данных.")
+            Text(tab.keepsFile ? "Карты не сохранены в файл." : "Изменения не записаны в базу данных.")
         }
     }
 
@@ -34,7 +34,7 @@ struct ChartTabs: View {
             } label: {
                 HStack(spacing: 5) {
                     if tab.isLost {
-                        let text = tab.isSet ? "Набор карт не сохранён" : "Не записано в базу"
+                        let text = tab.keepsFile ? "Не сохранено в файл" : "Не записано в базу"
                         Circle().fill(.secondary).frame(width: 6, height: 6).help(text).accessibilityLabel(text)
                     }
                     Text(tab.tabTitle).lineLimit(1).frame(maxWidth: 180)

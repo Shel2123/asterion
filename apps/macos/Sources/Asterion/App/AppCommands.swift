@@ -39,9 +39,9 @@ struct AppCommands: Commands {
                 .disabled(model.active?.canWrite != true)
             Button("Сохранить набор карт…") { model.active.map { model.saveSet($0) } }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
-                .disabled(model.active?.isSet != true)
+                .disabled(model.active?.draft == nil)
             Button("Сохранить набор как…") { model.active.map { model.saveSet($0, asNew: true) } }
-                .disabled(model.active?.isSet != true)
+                .disabled(model.active?.draft == nil)
         }
         CommandGroup(replacing: .importExport) {
             Button("Импорт базы Sotis…", action: importSotis)
@@ -96,7 +96,7 @@ struct AppCommands: Commands {
     }
 
     private func openSet() {
-        FilePanel.open(.chartSet).map(model.openSet)
+        FilePanel.open([.chartSet, .sotisCharts]).map(model.openFile)
     }
 
     private func find() {

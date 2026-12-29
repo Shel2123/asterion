@@ -7,6 +7,7 @@ use rusqlite::types::{Type, ValueRef};
 use rusqlite::{Connection, OpenFlags, Row};
 
 use crate::StoreError;
+use crate::ini::decode_cp1251;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SotisDatabase {
@@ -255,7 +256,7 @@ fn example_line(line: &str) -> Option<(String, f64)> {
 }
 
 fn smh_moments(bytes: &[u8]) -> Vec<(f64, f64, f64)> {
-    let Some(text) = decode_ini(bytes) else {
+    let Some(text) = crate::ini::decode(bytes) else {
         return Vec::new();
     };
     let mut found = Vec::new();
@@ -281,65 +282,10 @@ fn smh_moments(bytes: &[u8]) -> Vec<(f64, f64, f64)> {
     found
 }
 
-/// Encoded INI file of Sotis: 8 header bytes, length, data. See docs/stage-0/file-formats.md.
-fn decode_ini(bytes: &[u8]) -> Option<String> {
-    let mut key = 0xC1_u8;
-    let mut header = [0_u8; 8];
-    for (plain, byte) in header.iter_mut().zip(bytes.get(..8)?) {
-        *plain = byte ^ key;
-        key = key.wrapping_add(*plain);
-    }
-    let length = u32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?) as usize;
-    let data = bytes.get(12..12_usize.checked_add(length)?)?;
-    if !matches!(header[3], 2 | 3) {
-        return None;
-    }
-    let step = header[0].wrapping_add(0x9E);
-    let plain: Vec<u8> = data
-        .iter()
-        .map(|byte| {
-            let p = byte ^ key;
-            key = key.wrapping_add(step);
-            p
-        })
-        .collect();
-    // Only keys and numbers are used, and they are ASCII in every encoding.
-    Some(String::from_utf8_lossy(&plain).into_owned())
-}
-
-fn decode_cp1251(bytes: &[u8]) -> String {
-    bytes
-        .iter()
-        .map(|&b| match b {
-            0..=0x7F => char::from(b),
-            0xC0..=0xFF => char::from_u32(0x410 + u32::from(b) - 0xC0).unwrap_or('?'),
-            0xA8 => 'Ё',
-            0xB8 => 'ё',
-            0xB0 => '°',
-            _ => '?',
-        })
-        .collect()
-}
-
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-
-    pub(crate) fn encode_ini(text: &str) -> Vec<u8> {
-        let header = [0x29_u8, 0xC4, 0x55, 0x02, 0, 0, 0, 0];
-        let mut key = 0xC1_u8;
-        let mut out = Vec::new();
-        for plain in header {
-            out.push(plain ^ key);
-            key = key.wrapping_add(plain);
-        }
-        out.extend((text.len() as u32).to_le_bytes());
-        for plain in text.bytes() {
-            out.push(plain ^ key);
-            key = key.wrapping_add(header[0].wrapping_add(0x9E));
-        }
-        out
-    }
+    use crate::ini::tests::encode_ini;
 
     #[test]
     fn reads_encoded_charts() {

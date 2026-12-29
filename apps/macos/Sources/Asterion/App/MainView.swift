@@ -45,6 +45,7 @@ struct MainView: View {
             case .export: ExportView(model: model)
             case .review(let id): ReviewView(model: model, first: id)
             case .aspects(let list): InfoSheet(title: "Список аспектов") { AspectsTable(aspects: list) }
+            case .importNotes(let notes): InfoSheet(title: "Открыто из файла Sotis") { ImportNotes(notes: notes) }
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
             }
         }

@@ -46,6 +46,8 @@ final class OpenChart: Identifiable {
     }
 
     var isSet: Bool { members.count > 1 }
+    /// Lives in a file of its own. One chart may be kept so too.
+    var keepsFile: Bool { isSet || file != nil }
 
     func member(_ id: UInt32) -> SetMember? { members.first { $0.id == id } }
 
@@ -80,7 +82,7 @@ final class OpenChart: Identifiable {
     }
 
     /// Closing would lose something.
-    var isLost: Bool { isSet ? isSetChanged : isUnsaved }
+    var isLost: Bool { keepsFile ? isSetChanged : isUnsaved }
 }
 
 extension ClientDraft {

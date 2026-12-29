@@ -187,7 +187,7 @@ extension AppModel {
     }
 
     private func finish(_ tab: OpenChart) {
-        tab.isSetChanged = tab.isSet
+        tab.isSetChanged = tab.keepsFile
         calculate(tab)
         keepTabs()
     }
@@ -195,7 +195,6 @@ extension AppModel {
     // MARK: Files
 
     func saveSet(_ tab: OpenChart, asNew: Bool = false) {
-        guard tab.isSet else { return }
         guard let file = (asNew ? nil : tab.file) ?? FilePanel.save(tab.tabTitle, as: .chartSet) else { return }
         saveSet(tab, to: file)
     }
@@ -209,6 +208,24 @@ extension AppModel {
             tab.isSetChanged = false
         }
         keepTabs()
+    }
+
+    /// A set of this program or charts saved by Sotis.
+    func openFile(_ file: URL) {
+        if file.pathExtension.lowercased() == "smh" { importCharts(file) } else { openSet(file) }
+    }
+
+    /// The charts become a new set: a file of Sotis is only read.
+    private func importCharts(_ file: URL) {
+        perform {
+            let found = try engine.importSmh(file: file.path(percentEncoded: false))
+            let tab = OpenChart(found.set.charts.map { SetMember($0, client: nil) })
+            tab.isSetChanged = true
+            tab.pair = usualPair(tab, for: tab.members.last { !$0.bases.isEmpty }?.id ?? tab.members[0].id)
+            add(tab)
+            keepTabs()
+            if !found.notes.isEmpty { sheet = .importNotes(found.notes) }
+        }
     }
 
     func openSet(_ file: URL) {

@@ -14,6 +14,7 @@ final class AppModel {
         case export
         case aspects([Aspect])
         case details(OpenChart)
+        case importNotes([SetNote])
 
         var id: String {
             switch self {
@@ -26,6 +27,7 @@ final class AppModel {
             case .export: "export"
             case .aspects: "aspects"
             case .details(let tab): "details \(tab.id)"
+            case .importNotes: "import notes"
             }
         }
     }
@@ -208,7 +210,7 @@ final class AppModel {
     func change(_ tab: OpenChart, to draft: ClientDraft) {
         guard tab.draft != draft else { return }
         tab.selected.change(to: draft)
-        tab.isSetChanged = tab.isSet
+        tab.isSetChanged = tab.keepsFile
         calculate(tab)
         keepTabs()
     }
@@ -227,7 +229,7 @@ final class AppModel {
         guard let client = tab.client else { return }
         tab.selected.draft = ClientDraft(client)
         tab.selected.isUnsaved = false
-        tab.isSetChanged = tab.isSet
+        tab.isSetChanged = tab.keepsFile
         calculate(tab)
         keepTabs()
     }
@@ -287,7 +289,7 @@ final class AppModel {
                 }
             }
             if isStale {
-                tab.isSetChanged = tab.isSet
+                tab.isSetChanged = tab.keepsFile
                 calculate(tab)
             }
         }
@@ -316,7 +318,7 @@ final class AppModel {
     func keepTabs() {
         guard let tabsFile else { return }
         let entries = tabs.map {
-            $0.isSet
+            $0.keepsFile
                 ? OpenChartList.Entry(set: openList($0))
                 : OpenChartList.Entry(clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil)
         }

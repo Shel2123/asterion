@@ -83,7 +83,7 @@ struct Written<'a> {
 }
 
 impl ChartSet {
-    fn check(&self) -> Result<(), StoreError> {
+    pub(crate) fn check(&self) -> Result<(), StoreError> {
         if self.charts.is_empty() {
             return Err(StoreError::BadSet);
         }

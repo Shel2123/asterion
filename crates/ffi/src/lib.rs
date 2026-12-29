@@ -13,8 +13,8 @@ use geo_time::{
     Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, TimeUnit, Zones,
 };
 use storage::{
-    ChartDraft, ChartSet, Client, ClientDraft, Collection, ImportReport, Place, RecordFilter,
-    SourceVersion, Store, StoreError, TimeChoice,
+    ChartDraft, ChartSet, Client, ClientDraft, Collection, ImportReport, ImportedSet, Place,
+    RecordFilter, SourceVersion, Store, StoreError, TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -57,6 +57,10 @@ pub enum EngineError {
     BadBackup,
     #[error("this is not a set of charts, or the file is damaged")]
     BadSet,
+    #[error("this is not a file of Sotis charts, or it is damaged")]
+    NotSmh,
+    #[error("no chart of the file can be opened")]
+    NoCharts,
     #[error("the charts depend on themselves")]
     Cycle,
     #[error("links between charts: {detail}")]
@@ -118,6 +122,8 @@ impl From<StoreError> for EngineError {
             StoreError::BadBackup => Self::BadBackup,
             StoreError::TooNew => Self::TooNew,
             StoreError::BadSet => Self::BadSet,
+            StoreError::NotSmh => Self::NotSmh,
+            StoreError::NoCharts => Self::NoCharts,
             StoreError::Links(e) => e.into(),
             StoreError::BadPlace => Self::BadPlace,
             StoreError::BadParent => Self::BadParent,
@@ -277,6 +283,16 @@ impl Engine {
 
     pub fn open_set(&self, file: String) -> Result<ChartSet> {
         Ok(ChartSet::read(Path::new(&file))?)
+    }
+
+    /// Charts saved by Sotis. The file is only read.
+    pub fn import_smh(&self, file: String) -> Result<ImportedSet> {
+        let settings = self.store().default_settings()?;
+        Ok(ChartSet::read_smh(
+            Path::new(&file),
+            &self.zones,
+            &settings,
+        )?)
     }
 
     /// Ingresses, turns and exact aspects of the seven planets while they stay in their signs.

@@ -517,6 +517,29 @@ pub struct ChartSet {
     pub charts: Vec<ChartDraft>,
 }
 
+#[uniffi::remote(Record)]
+pub struct ImportedSet {
+    pub set: ChartSet,
+    pub notes: Vec<SetNote>,
+}
+
+#[uniffi::remote(Record)]
+pub struct SetNote {
+    pub number: u32,
+    pub name: String,
+    pub reason: NoteReason,
+}
+
+#[uniffi::remote(Enum)]
+pub enum NoteReason {
+    UnknownKind { kind: String },
+    NoBase,
+    BadData { field: String },
+    NoOffset,
+    WasVirtual,
+    MeanOfOne,
+}
+
 #[uniffi::remote(Enum)]
 pub enum ChartProblem {
     Base { id: u32 },
