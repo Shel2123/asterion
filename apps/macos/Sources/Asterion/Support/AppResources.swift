@@ -10,7 +10,13 @@ enum AppResources {
         if let path = ProcessInfo.processInfo.environment["ASTERION_DATA_DIR"] {
             return URL(filePath: path)
         }
-        return Bundle.main.resourceURL?.appending(path: "data") ?? URL(filePath: "data")
+        return Bundle.main.resourceURL.map(dataDirectory(in:)) ?? URL(filePath: "data")
+    }
+
+    /// The bundle gives its resources as a path relative to the app. Some versions of macOS
+    /// leave the app out of `path()` of such a URL, so it is made absolute first.
+    static func dataDirectory(in resources: URL) -> URL {
+        resources.absoluteURL.appending(path: "data")
     }
 
     /// The user's own data. `ASTERION_HOME` lets a trial run stay away from it.
