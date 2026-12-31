@@ -54,13 +54,10 @@ extension AppModel {
 
     private func momentText(_ member: SetMember, _ chart: Chart) -> String? {
         guard let time = member.draft?.time else { return nil }
-        switch member.kind {
-        case .natal, .transit, .direction, .arcDirection: return nil
-        case .composite, .average:
-            let utc = try? engine.civil(moment: Moment(jdUt: chart.input.jdUt, offsetSeconds: 0))
-            return utc.map { "\(TimeText.full($0)) UTC" }
-        case .reverseTransit, .return, .rudhyar, .progression: return clockText(chart.input.jdUt, time)
-        }
+        guard member.kind.hasOwnMoment else { return nil }
+        guard member.kind.isMean else { return clockText(chart.input.jdUt, time) }
+        let utc = try? engine.civil(moment: Moment(jdUt: chart.input.jdUt, offsetSeconds: 0))
+        return utc.map { "\(TimeText.full($0)) UTC" }
     }
 
     /// A moment by the clock of the place where the event is.
@@ -84,7 +81,8 @@ extension AppModel {
             let near = next.flatMap { jd in member.draft.flatMap { clockText(jd, $0.time) } }
             return "\(planet.title): к этой дате нужного возвращения ещё не было. "
                 + (near.map { "Ближайшее будет \($0)." } ?? "В пределах эфемерид его нет.")
-        case .badNumbers: return "Проверьте числа в данных карты: такая прогрессия или дирекция невозможна."
+        case .noMoment: return "Нужного момента не нашлось: в этом месте или в это время такого положения не бывает."
+        case .badNumbers: return "Проверьте числа в данных карты: такой расчёт невозможен."
         case .calculation(let detail): return message(for: EngineError.Calculation(detail: detail))
         }
     }
@@ -154,7 +152,7 @@ extension AppModel {
 
     /// A chart that others are based on stays.
     func remove(_ id: UInt32, from tab: OpenChart) {
-        guard tab.isSet, let member = tab.member(id) else { return }
+        guard tab.hasSeveral, let member = tab.member(id) else { return }
         perform {
             let dependents = try engine.dependents(charts: drafts(of: tab), id: id)
             guard dependents.isEmpty else {
@@ -196,7 +194,11 @@ extension AppModel {
 
     func saveSet(_ tab: OpenChart, asNew: Bool = false) {
         guard let file = (asNew ? nil : tab.file) ?? FilePanel.save(tab.tabTitle, as: .chartSet) else { return }
-        saveSet(tab, to: file)
+        if engine.isOldSet(file: file.path(percentEncoded: false)) {
+            oldFile = OldFile(tab: tab, file: file)
+        } else {
+            saveSet(tab, to: file)
+        }
     }
 
     func saveSet(_ tab: OpenChart, to file: URL) {

@@ -7,13 +7,26 @@ use std::path::Path;
 use astro_core::{ChartId, ChartInput, ChartKind, ChartSpec, OrbScheme, check_links};
 use serde::{Deserialize, Serialize};
 
-use crate::{ClientDraft, StoreError};
+use crate::{ClientDraft, StoreError, kind_file};
 
 /// A saved moment may be finer than the clock reading, which has whole seconds.
 const CLOCK_ERROR_DAYS: f64 = 1.0 / 86400.0;
 
 const FORMAT: &str = "asterion-charts";
-const VERSION: u32 = 1;
+/// What the program writes. docs/chart-set-format.md describes it.
+const VERSION: u32 = 2;
+/// Kinds of charts were written as the code called them. Such files are still read.
+const FIRST_VERSION: u32 = 1;
+
+/// Why a file with a chart like this cannot be used.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ChartFault {
+    #[error("unknown kind {kind}")]
+    UnknownKind { kind: String },
+    /// It is missing, unexpected or outside of its limits.
+    #[error("bad parameter {name}")]
+    BadParameter { name: String },
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChartDraft {
@@ -78,14 +91,114 @@ struct Header {
 struct Written<'a> {
     format: &'static str,
     version: u32,
-    #[serde(flatten)]
-    set: &'a ChartSet,
+    charts: Vec<WrittenChart<'a>>,
+}
+
+#[derive(Serialize)]
+struct WrittenChart<'a> {
+    id: ChartId,
+    kind: serde_json::Value,
+    bases: &'a [ChartId],
+    converse: bool,
+    draft: &'a ClientDraft,
+    jd_ut: Option<f64>,
+    cross_orbs: &'a OrbScheme,
+}
+
+impl<'a> From<&'a ChartDraft> for WrittenChart<'a> {
+    fn from(chart: &'a ChartDraft) -> Self {
+        Self {
+            id: chart.id,
+            kind: kind_file::write(chart.kind),
+            bases: &chart.bases,
+            converse: chart.converse,
+            draft: &chart.draft,
+            jd_ut: chart.jd_ut,
+            cross_orbs: &chart.cross_orbs,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ReadSet {
+    charts: Vec<ReadChart>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadChart {
+    id: ChartId,
+    kind: serde_json::Value,
+    bases: Vec<ChartId>,
+    converse: bool,
+    draft: ClientDraft,
+    jd_ut: Option<f64>,
+    cross_orbs: OrbScheme,
+}
+
+impl TryFrom<ReadChart> for ChartDraft {
+    type Error = StoreError;
+
+    fn try_from(chart: ReadChart) -> Result<Self, StoreError> {
+        let kind = kind_file::read(&chart.kind).map_err(|fault| StoreError::BadChart {
+            name: name(chart.id, &chart.draft),
+            fault,
+        })?;
+        Ok(Self {
+            id: chart.id,
+            kind,
+            bases: chart.bases,
+            converse: chart.converse,
+            draft: chart.draft,
+            jd_ut: chart.jd_ut,
+            cross_orbs: chart.cross_orbs,
+        })
+    }
+}
+
+/// What tells the chart from the others of its file.
+fn name(id: ChartId, draft: &ClientDraft) -> String {
+    if draft.name.is_empty() {
+        format!("№ {id}")
+    } else {
+        draft.name.clone()
+    }
+}
+
+fn header(text: &str) -> Result<Header, StoreError> {
+    let header: Header = serde_json::from_str(text).map_err(|_| StoreError::BadSet)?;
+    if header.format != FORMAT || header.version < FIRST_VERSION {
+        return Err(StoreError::BadSet);
+    }
+    if header.version > VERSION {
+        return Err(StoreError::TooNew);
+    }
+    Ok(header)
+}
+
+fn read_text(file: &Path) -> Result<String, StoreError> {
+    std::fs::read_to_string(file).map_err(|e| match e.kind() {
+        std::io::ErrorKind::InvalidData => StoreError::BadSet,
+        _ => e.into(),
+    })
+}
+
+/// Whether saving over the file makes it unreadable for older builds that can open it now.
+pub fn is_old_set(file: &Path) -> bool {
+    let header = read_text(file).and_then(|text| header(&text));
+    header.is_ok_and(|h| h.version < VERSION)
 }
 
 impl ChartSet {
     pub(crate) fn check(&self) -> Result<(), StoreError> {
         if self.charts.is_empty() {
             return Err(StoreError::BadSet);
+        }
+        for chart in &self.charts {
+            kind_file::check(chart.kind).map_err(|fault| StoreError::BadChart {
+                name: name(chart.id, &chart.draft),
+                fault,
+            })?;
         }
         Ok(check_links(&specs(&self.charts)?)?)
     }
@@ -96,7 +209,7 @@ impl ChartSet {
         let written = Written {
             format: FORMAT,
             version: VERSION,
-            set: self,
+            charts: self.charts.iter().map(WrittenChart::from).collect(),
         };
         let text = serde_json::to_string_pretty(&written)?;
         let mut name = file.file_name().ok_or(StoreError::BadSet)?.to_os_string();
@@ -111,18 +224,16 @@ impl ChartSet {
     }
 
     pub fn read(file: &Path) -> Result<Self, StoreError> {
-        let text = std::fs::read_to_string(file).map_err(|e| match e.kind() {
-            std::io::ErrorKind::InvalidData => StoreError::BadSet,
-            _ => e.into(),
-        })?;
-        let header: Header = serde_json::from_str(&text).map_err(|_| StoreError::BadSet)?;
-        if header.format != FORMAT {
-            return Err(StoreError::BadSet);
-        }
-        if header.version > VERSION {
-            return Err(StoreError::TooNew);
-        }
-        let set: Self = serde_json::from_str(&text).map_err(|_| StoreError::BadSet)?;
+        let text = read_text(file)?;
+        let set = if header(&text)?.version == FIRST_VERSION {
+            serde_json::from_str(&text).map_err(|_| StoreError::BadSet)?
+        } else {
+            let read: ReadSet = serde_json::from_str(&text).map_err(|_| StoreError::BadSet)?;
+            let charts = read.charts.into_iter().map(ChartDraft::try_from);
+            Self {
+                charts: charts.collect::<Result<_, _>>()?,
+            }
+        };
         set.check()?;
         Ok(set)
     }
@@ -252,7 +363,7 @@ mod tests {
         let shifted = value(|v| v["charts"][0]["jd_ut"] = 2_460_507.083_333.into());
         assert!(matches!(read(shifted), Err(StoreError::BadSet)));
         assert!(matches!(
-            read(value(|v| v["version"] = 2.into())),
+            read(value(|v| v["version"] = (VERSION + 1).into())),
             Err(StoreError::TooNew)
         ));
         assert!(matches!(
@@ -260,6 +371,13 @@ mod tests {
             Err(StoreError::BadSet)
         ));
         assert!(matches!(read("{}".into()), Err(StoreError::BadSet)));
+        let new = value(|v| v["charts"][2]["kind"]["id"] = "progression.new".into());
+        let Err(StoreError::BadChart { name, fault }) = read(new) else {
+            panic!("an unknown kind is refused");
+        };
+        assert_eq!(name, "Карта «2»");
+        let kind = "progression.new".into();
+        assert_eq!(fault, ChartFault::UnknownKind { kind });
         assert!(read(text.clone()).is_ok());
     }
 }

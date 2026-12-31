@@ -4,6 +4,11 @@ import Observation
 
 @MainActor @Observable
 final class AppModel {
+    struct OldFile {
+        let tab: OpenChart
+        let file: URL
+    }
+
     enum Sheet: Identifiable {
         case newChart
         case edit(OpenChart)
@@ -55,6 +60,8 @@ final class AppModel {
     var sheet: Sheet?
     var errorText: String?
     var notice: String?
+    /// A file of an older version waits for the answer whether it may be replaced.
+    var oldFile: OldFile?
     /// Where the two texts above are shown: the window used last.
     var messageWindow = MessageWindow.main
     /// The field of the quick search in the database window has the focus.

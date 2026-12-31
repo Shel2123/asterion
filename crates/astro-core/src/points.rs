@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Body, Chart, Position, norm360};
+use crate::{Body, Chart, Houses, Position, norm360};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PartKind {
@@ -34,12 +34,18 @@ pub fn is_day(ascendant: f64, sun: f64) -> bool {
 /// Parts counted from another cusp instead of the ascendant, 1..=12. The descendant and the tenth
 /// cusp move along with it; day and night do not.
 pub fn parts_from_cusp(chart: &Chart, first_cusp: u8) -> Vec<Part> {
-    let mut cusps = chart.houses.cusps;
-    cusps.rotate_left(usize::from(first_cusp.clamp(1, 12)) - 1);
-    parts(&chart.positions, &cusps, chart.is_day)
+    let mut houses = chart.houses.clone();
+    houses
+        .cusps
+        .rotate_left(usize::from(first_cusp.clamp(1, 12)) - 1);
+    parts(&chart.positions, &houses, chart.is_day)
 }
 
-pub(crate) fn parts(positions: &[Position], cusps: &[f64; 12], day: bool) -> Vec<Part> {
+pub(crate) fn parts(positions: &[Position], houses: &Houses, day: bool) -> Vec<Part> {
+    if !houses.exist {
+        return Vec::new();
+    }
+    let cusps = &houses.cusps;
     let lon = |body| {
         positions
             .iter()

@@ -45,7 +45,9 @@ final class OpenChart: Identifiable {
         return lastID
     }
 
-    var isSet: Bool { members.count > 1 }
+    /// Linked charts, or one that is more than a birth: both need the calculation of sets.
+    var isSet: Bool { hasSeveral || members[0].kind != .natal }
+    var hasSeveral: Bool { members.count > 1 }
     /// Lives in a file of its own. One chart may be kept so too.
     var keepsFile: Bool { isSet || file != nil }
 
@@ -76,7 +78,7 @@ final class OpenChart: Identifiable {
     // MARK: The whole tab
 
     var tabTitle: String {
-        guard isSet else { return title }
+        guard hasSeveral else { return title }
         let main = members.first { $0.kind == .natal } ?? members[0]
         return "\(main.title) +\(members.count - 1)"
     }

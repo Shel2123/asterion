@@ -6,7 +6,9 @@ struct PointsPanel: View {
 
     var body: some View {
         Panel(title: "Звёзды и точки") {
-            LongitudeTable(title: "Точки", rows: chart.parts.map { ($0.kind.title, $0.longitude) })
+            if !chart.parts.isEmpty {
+                LongitudeTable(title: "Точки", rows: chart.parts.map { ($0.kind.title, $0.longitude) })
+            }
             LongitudeTable(title: "Звёзды", rows: chart.stars.map { ($0.name, $0.longitude) })
         }
     }

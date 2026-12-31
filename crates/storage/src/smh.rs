@@ -3,7 +3,10 @@
 
 use std::path::Path;
 
-use astro_core::{Body, ChartKind, LinkError, Period, Settings};
+use astro_core::{
+    BaresmaWay, Body, ChartKind, DirectionWay, LinkError, Period, ProgressionWay, Settings,
+    ThematicTarget,
+};
 use geo_time::{Moment, Zones, civil_at};
 
 use crate::ini::{Ini, decode};
@@ -150,7 +153,8 @@ impl Reader<'_> {
         let kind = self.kind(&section, init);
         let mean = is_mean(&kind);
         let bases = match &kind {
-            Kind::Known(ChartKind::Natal) | Kind::Unknown(_) => Vec::new(),
+            Kind::Unknown(_) => Vec::new(),
+            Kind::Known(kind) if kind.base_count().1 == 0 => Vec::new(),
             _ if mean => self.mean_bases(i),
             _ => {
                 let base = self.ini.get(&section, "Opor");
@@ -322,15 +326,18 @@ impl Reader<'_> {
         let whole = |i: usize| field(i).parse::<usize>().ok();
         let code = field(2).to_uppercase();
         let plain = code.is_empty() || code.bytes().all(|b| b.is_ascii_digit());
+        let decimal = |i: usize| field(i).replace(',', ".").parse::<f64>().ok();
         let known = match (code.as_str(), field(0)) {
-            ("NATAL", _) => Some(ChartKind::Natal),
-            ("TRANSIT", _) => Some(ChartKind::Transit),
-            ("TR_RETRANS", _) => Some(ChartKind::ReverseTransit),
-            ("PR_RADIAR", _) => Some(ChartKind::Rudhyar),
+            _ if fixed(&code).is_some() => fixed(&code),
             ("PR_USER", _) => progression([whole(3), whole(4), whole(5), whole(6)]),
-            ("DR_USER", _) => {
-                direction(whole(3), whole(4), field(5).replace(',', ".").parse().ok())
-            }
+            ("DR_USER", _) => direction(whole(3), whole(4), decimal(5)),
+            ("PR_ARCMC", _) => arc_progression(decimal(3), whole(4), whole(5)),
+            ("DR_PROFECT", _) => profection(whole(3), or_one(field(5), decimal(5))),
+            ("RT_TNODE", _) => Some(ChartKind::NodeReturn {
+                // Sotis itself leaves the number out, and then it is the birth.
+                number: whole(3).and_then(|n| u8::try_from(n).ok()).unwrap_or(0),
+            }),
+            ("THEMATIC", _) => thematic([field(3), field(5)], whole(4)),
             (_, "" | "0") if plain => Some(ChartKind::Natal),
             (_, "1") if plain => Some(ChartKind::Transit),
             (_, "4") if plain || code == "RT_USER" => {
@@ -549,6 +556,90 @@ fn progression([amount, unit, life_amount, life_unit]: [Option<usize>; 4]) -> Op
         life_amount: amount_of(life_amount)?.into(),
         life_unit: *PERIODS.get(life_unit?)?,
     })
+}
+
+/// Codes that need no numbers. One of them has a Cyrillic letter in Sotis.
+fn fixed(code: &str) -> Option<ChartKind> {
+    use {BaresmaWay as Baresma, DirectionWay as Direction, ProgressionWay as Progression};
+    let progression = |way| ChartKind::FixedProgression { way };
+    let direction = |way| ChartKind::FixedDirection { way };
+    let baresma = |way| ChartKind::Baresma { way };
+    Some(match code {
+        "NATAL" => ChartKind::Natal,
+        "TRANSIT" => ChartKind::Transit,
+        "TR_RETRANS" => ChartKind::ReverseTransit,
+        "PR_RADIAR" => ChartKind::Rudhyar,
+        "PR_1D1MM" => progression(Progression::DayForMonth),
+        "PR_1D1MMSUN" => progression(Progression::DayForMonthSolarArc),
+        "PR_1D1W" => progression(Progression::DayForWeek),
+        "PR_1D1\u{422}SUN" => progression(Progression::DayForWeekSolarArc),
+        "PR_1MT1YT" => progression(Progression::MonthForYear),
+        "PR_MCSUN1" => progression(Progression::DayForYearSolarArc),
+        "PR_MCSUN" => progression(Progression::MidheavenBySun),
+        "PR_SPBAA_SLOWLY" => progression(Progression::SpbaaSlow),
+        "PR_SPBAA_FAST" => progression(Progression::SpbaaFast),
+        "PR_KARMA" => progression(Progression::Karmic),
+        "PR_KARMA9" => progression(Progression::KarmicNine),
+        "PR_AVGOL" => progression(Progression::Goloushkin),
+        "DR_ANTISS" => direction(Direction::Mirror),
+        "DR_RETRO" => direction(Direction::Retrograde),
+        "DR_KARMA" => direction(Direction::Karmic),
+        "ANTIS" => direction(Direction::Antiscia),
+        "CANTIS" => direction(Direction::Contrantiscia),
+        "RT_FLUNAR" => ChartKind::PhaseLunar,
+        "RT_MSOLAR" => ChartKind::MiniSolar,
+        "PRENAT" => ChartKind::PrenatalMirror,
+        "DRAGON" => ChartKind::Draconic,
+        "BARESMA_ZZ" => baresma(Baresma::Sign),
+        "BARESMA_ZO" => baresma(Baresma::SignFromAries),
+        "BARESMA_GZ" => baresma(Baresma::Degree),
+        "ECLIPSE" => ChartKind::Eclipse,
+        _ => return None,
+    })
+}
+
+/// A number that is left out is one; a number that cannot be read is an error.
+fn or_one(field: &str, value: Option<f64>) -> Option<f64> {
+    if field.is_empty() { Some(1.0) } else { value }
+}
+
+fn arc_progression(
+    degrees: Option<f64>,
+    life_amount: Option<usize>,
+    life_unit: Option<usize>,
+) -> Option<ChartKind> {
+    let life_amount = u32::try_from(life_amount.filter(|&n| n > 0)?).ok()?;
+    Some(ChartKind::ArcProgression {
+        degrees: degrees.filter(|d| d.is_finite() && *d > 0.0)?,
+        life_amount: life_amount.into(),
+        life_unit: *PERIODS.get(life_unit?)?,
+    })
+}
+
+fn profection(period: Option<usize>, degrees: Option<f64>) -> Option<ChartKind> {
+    Some(ChartKind::Profection {
+        degrees: degrees.filter(|d| d.is_finite())?,
+        period: *PERIODS[..12].get(period?)?,
+    })
+}
+
+/// Either an object or a sign stands on the cusp; all three are counted from zero.
+fn thematic([object, sign]: [&str; 2], cusp: Option<usize>) -> Option<ChartKind> {
+    let target = match (object.parse::<usize>().ok(), sign.parse::<u8>().ok()) {
+        (Some(object), None) => ThematicTarget::Object {
+            body: match object {
+                10 => Body::NorthNode,
+                11 => Body::SouthNode,
+                _ => planet(object)?,
+            },
+        },
+        (None, Some(sign)) => ThematicTarget::Sign { sign },
+        _ => return None,
+    };
+    let cusp = u8::try_from(cusp.filter(|&c| c < 12)?).ok()? + 1;
+    target
+        .is_valid()
+        .then_some(ChartKind::Thematic { target, cusp })
 }
 
 /// The first number is the way of counting: 0 and 1 by the arc of a planet, from 2 on by a period.

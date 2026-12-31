@@ -44,6 +44,7 @@ struct SetWheelPainter {
 
     /// Outer charts mark their own cusps on their rings only.
     private func drawCusps(_ context: inout GraphicsContext, _ place: Int) {
+        guard rings[place].chart.houses.exist else { return }
         let color = Palette.chart(rings[place].index)
         for (index, cusp) in rings[place].chart.houses.cusps.enumerated() {
             let isAngle = index % 3 == 0

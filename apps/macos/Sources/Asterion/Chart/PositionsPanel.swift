@@ -22,24 +22,27 @@ struct PositionsPanel: View {
                         .accessibilityLabel(help(position))
                     }
                 }
-                Divider()
-                Grid(alignment: .trailing, horizontalSpacing: 7, verticalSpacing: 2) {
-                    ForEach(0..<12, id: \.self) { index in
-                        GridRow {
-                            Text(cuspTitle(UInt8(index + 1)))
-                                .font(.system(size: 12, weight: index % 3 == 0 ? .bold : .regular))
-                                .gridColumnAlignment(.leading)
-                            degree(chart.houses.cusps[index])
-                        }
-                        .frame(height: 19)
-                    }
-                    GridRow {
-                        Text(chart.houses.used.title).font(.system(size: 11)).foregroundStyle(.secondary)
-                            .gridCellColumns(2)
-                    }
-                }
+                if chart.houses.exist { Divider(); cusps }
             }
             .textSelection(.enabled)
+        }
+    }
+
+    private var cusps: some View {
+        Grid(alignment: .trailing, horizontalSpacing: 7, verticalSpacing: 2) {
+            ForEach(0..<12, id: \.self) { index in
+                GridRow {
+                    Text(cuspTitle(UInt8(index + 1)))
+                        .font(.system(size: 12, weight: index % 3 == 0 ? .bold : .regular))
+                        .gridColumnAlignment(.leading)
+                    degree(chart.houses.cusps[index])
+                }
+                .frame(height: 19)
+            }
+            GridRow {
+                Text(chart.houses.used.title).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .gridCellColumns(2)
+            }
         }
     }
 
@@ -51,7 +54,7 @@ struct PositionsPanel: View {
 
     private func help(_ p: Position) -> String {
         var lines = ["\(p.body.title), \(ZodiacDegree(p.longitude).text) \(ZodiacDegree(p.longitude).name)"]
-        lines.append("Дом \(roman(p.house))")
+        if chart.houses.exist { lines.append("Дом \(roman(p.house))") }
         if p.body != .fortune {
             lines.append("Скорость \(Degrees.signed(p.speed)) в сутки")
             lines.append("Широта \(Degrees.signed(p.latitude))")

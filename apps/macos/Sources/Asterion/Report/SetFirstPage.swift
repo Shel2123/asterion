@@ -51,7 +51,7 @@ struct SetFirstPage: View {
         if !link.isEmpty { lines.append(link) }
         if let moment = member.moment, !member.kind.isMean { lines.append("Момент карты: \(moment)") }
         switch member.state {
-        case .ready(let chart, _): lines.append("Дома: \(chart.houses.used.title), \(chart.settings.summary)")
+        case .ready(let chart, _): lines.append("Дома: \(chart.houses.title), \(chart.settings.summary)")
         case .failed(let text): lines.append(text)
         case .blocked: lines.append("Время не подтверждено")
         }

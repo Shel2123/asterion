@@ -60,6 +60,8 @@ struct ScreenshotTests {
             try ReportRenderer.pdf(report).write(to: folder.appending(path: "report-\(index).pdf"))
             try ReportRenderer.picture(report).write(to: folder.appending(path: "picture-\(index).png"))
         }
+        model.openNow()
+        try await shootKinds(model, try #require(model.active), in: folder)
         let form = try RecordForm(engine: model.engine, client: nil)
         try await shoot(
             Form { CityField(engine: model.engine, form: form) }.formStyle(.grouped)
@@ -103,6 +105,29 @@ struct ScreenshotTests {
         let report = ReportPages(engine: model.engine, tab: tab, chart: chart, events: [], equalHouses: true)
         try ReportRenderer.pdf(report).write(to: folder.appending(path: "report-set.pdf"))
         model.close(tab)
+    }
+
+    /// The editor and the wheel of the kinds that have fields or a look of their own.
+    private func shootKinds(_ model: AppModel, _ tab: OpenChart, in folder: URL) async throws {
+        let kinds: [(String, ChartKind)] = [
+            ("thematic", .thematic(target: .sign(sign: 9), cusp: 10)), ("eclipse", .eclipse),
+            ("node", .nodeReturn(number: 1)), ("arc", .arcProgression(degrees: 1, lifeAmount: 1, lifeUnit: .tropicalYear)),
+            ("antiscia", .fixedDirection(way: .antiscia)), ("baresma", .baresma(way: .sign)),
+        ]
+        let draft = try #require(tab.draft)
+        let base = tab.members[0].id
+        for (name, kind) in kinds {
+            let link = ChartLink(
+                kind: kind, bases: kind.leastBases == 0 ? [] : [base], crossOrbs: model.engine.crossOrbs(kind: kind))
+            model.put(link, draft, in: tab)
+            try await shoot(
+                EditorView(model: model, target: .chart(tab)), CGSize(width: 640, height: 700), "kind-\(name)", in: folder)
+        }
+        for id in tab.members.dropLast().map(\.id).reversed() { model.remove(id, from: tab) }
+        try await shoot(MainView(model: model), CGSize(width: 1440, height: 830), "kind-alone", in: folder)
+        try await shoot(
+            EclipsePicker(engine: model.engine, year: 2024) { _ in }, CGSize(width: 400, height: 460),
+            "eclipses", in: folder)
     }
 
     private func shoot(_ view: some View, _ size: CGSize, _ name: String, in folder: URL) async throws {

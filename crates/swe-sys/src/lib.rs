@@ -28,6 +28,12 @@ pub const SEFLG_EQUATORIAL: c_int = 2048;
 pub const SEFLG_TOPOCTR: c_int = 32768;
 pub const SEFLG_SIDEREAL: c_int = 65536;
 
+pub const SE_ECL_TOTAL: c_int = 4;
+pub const SE_ECL_ANNULAR: c_int = 8;
+pub const SE_ECL_PARTIAL: c_int = 16;
+pub const SE_ECL_ANNULAR_TOTAL: c_int = 32;
+pub const SE_ECL_PENUMBRAL: c_int = 64;
+
 unsafe extern "C" {
     pub fn swe_set_ephe_path(path: *const c_char);
     pub fn swe_version(buf: *mut c_char) -> *mut c_char;
@@ -63,6 +69,40 @@ unsafe extern "C" {
         jd_ut: c_double,
         flags: c_int,
         daya: *mut c_double,
+        serr: *mut c_char,
+    ) -> c_int;
+    /// `tret` has room for ten doubles, the first is the moment of the greatest eclipse.
+    pub fn swe_sol_eclipse_when_glob(
+        jd_start: c_double,
+        flags: c_int,
+        kinds: c_int,
+        tret: *mut c_double,
+        backward: c_int,
+        serr: *mut c_char,
+    ) -> c_int;
+    /// `tret` has room for ten doubles, the first is the moment of the greatest eclipse.
+    pub fn swe_lun_eclipse_when(
+        jd_start: c_double,
+        flags: c_int,
+        kinds: c_int,
+        tret: *mut c_double,
+        backward: c_int,
+        serr: *mut c_char,
+    ) -> c_int;
+    /// `geopos` and `attr` have room for ten and twenty doubles.
+    pub fn swe_sol_eclipse_where(
+        jd_ut: c_double,
+        flags: c_int,
+        geopos: *mut c_double,
+        attr: *mut c_double,
+        serr: *mut c_char,
+    ) -> c_int;
+    /// `geopos` holds three doubles, `attr` has room for twenty.
+    pub fn swe_lun_eclipse_how(
+        jd_ut: c_double,
+        flags: c_int,
+        geopos: *mut c_double,
+        attr: *mut c_double,
         serr: *mut c_char,
     ) -> c_int;
     pub fn swe_deltat_ex(jd_ut: c_double, flags: c_int, serr: *mut c_char) -> c_double;

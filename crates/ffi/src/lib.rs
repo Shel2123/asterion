@@ -6,15 +6,16 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use astro_core::{
-    Aspect, Body, Chart, ChartInput, ChartKind, ChartOutcome, Condition, Ephemeris, EphemerisError,
-    HoraryAnalysis, LinkError, OrbScheme, Part, ReturnMoment, SetError, Settings, Side, SignEvent,
+    Aspect, Body, Chart, ChartInput, ChartKind, ChartOutcome, Condition, Eclipse, Ephemeris,
+    EphemerisError, HoraryAnalysis, LinkError, OrbScheme, Part, ReturnMoment, SetError, Settings,
+    Side, SignEvent,
 };
 use geo_time::{
     Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, TimeUnit, Zones,
 };
 use storage::{
-    ChartDraft, ChartSet, Client, ClientDraft, Collection, ImportReport, ImportedSet, Place,
-    RecordFilter, SourceVersion, Store, StoreError, TimeChoice,
+    ChartDraft, ChartFault, ChartSet, Client, ClientDraft, Collection, ImportReport, ImportedSet,
+    Place, RecordFilter, SourceVersion, Store, StoreError, TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -57,6 +58,10 @@ pub enum EngineError {
     BadBackup,
     #[error("this is not a set of charts, or the file is damaged")]
     BadSet,
+    #[error("the chart {chart} of the file has the unknown kind {kind}")]
+    UnknownKind { chart: String, kind: String },
+    #[error("the chart {chart} of the file has a bad parameter {parameter}")]
+    BadParameter { chart: String, parameter: String },
     #[error("this is not a file of Sotis charts, or it is damaged")]
     NotSmh,
     #[error("no chart of the file can be opened")]
@@ -122,6 +127,13 @@ impl From<StoreError> for EngineError {
             StoreError::BadBackup => Self::BadBackup,
             StoreError::TooNew => Self::TooNew,
             StoreError::BadSet => Self::BadSet,
+            StoreError::BadChart { name: chart, fault } => match fault {
+                ChartFault::UnknownKind { kind } => Self::UnknownKind { chart, kind },
+                ChartFault::BadParameter { name } => Self::BadParameter {
+                    chart,
+                    parameter: name,
+                },
+            },
             StoreError::NotSmh => Self::NotSmh,
             StoreError::NoCharts => Self::NoCharts,
             StoreError::Links(e) => e.into(),
@@ -283,6 +295,16 @@ impl Engine {
 
     pub fn open_set(&self, file: String) -> Result<ChartSet> {
         Ok(ChartSet::read(Path::new(&file))?)
+    }
+
+    /// Whether the file is of an older version, which older builds stop opening once it is saved.
+    pub fn is_old_set(&self, file: String) -> bool {
+        storage::is_old_set(Path::new(&file))
+    }
+
+    /// Eclipses anywhere on the Earth between two moments, in the order of time.
+    pub fn eclipses(&self, from: f64, to: f64) -> Result<Vec<Eclipse>> {
+        Ok(astro_core::eclipses(&self.ephemeris, from, to)?)
     }
 
     /// Charts saved by Sotis. The file is only read.

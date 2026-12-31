@@ -41,6 +41,9 @@ fn place(chart: &Chart, object: PairMember) -> Option<(f64, u8, f64)> {
             .position(body)
             .map(|p| (p.longitude, p.house, p.speed)),
         PairMember::Cusp(n) => {
+            if !chart.houses.exist {
+                return None;
+            }
             let cusp = chart.houses.cusps.get(usize::from(n).checked_sub(1)?)?;
             Some((*cusp, n, crate::aspects::CUSP_SPEED))
         }

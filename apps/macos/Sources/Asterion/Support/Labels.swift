@@ -97,9 +97,11 @@ extension HouseSystem {
 }
 
 extension Houses {
+    var title: String { exist ? used.title : "у этой карты домов нет" }
+
     /// Shown wherever the houses are shown when the requested system does not exist there.
     var fallbackNote: String? {
-        requested == used
+        requested == used || !exist
             ? nil : "\(requested.title): здесь система не определена, показаны дома Порфирия"
     }
 }

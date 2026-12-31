@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::settings::AspectOrbs;
-use crate::{Body, Chart, OrbRule, OrbScheme, Position, Settings, norm360, separation};
+use crate::{Body, Chart, Houses, OrbRule, OrbScheme, Position, Settings, norm360, separation};
 
 /// Degrees per day, the speed Sotis gives to house cusps.
 pub(crate) const CUSP_SPEED: f64 = 360.985_647;
@@ -164,8 +164,11 @@ fn bodies(positions: &[Position]) -> Vec<Mover> {
         .collect()
 }
 
-fn to_cusps(rules: &Rules, bodies: &[Mover], cusps: &[f64; 12]) -> Vec<Aspect> {
-    let cusps = (1..).zip(cusps);
+fn to_cusps(rules: &Rules, bodies: &[Mover], houses: &Houses) -> Vec<Aspect> {
+    if !houses.exist {
+        return Vec::new();
+    }
+    let cusps = (1..).zip(&houses.cusps);
     let cusps: Vec<Mover> = cusps
         .map(|(n, &cusp)| (PairMember::Cusp(n), cusp, CUSP_SPEED))
         .collect();
@@ -175,7 +178,7 @@ fn to_cusps(rules: &Rules, bodies: &[Mover], cusps: &[f64; 12]) -> Vec<Aspect> {
     pairs.filter_map(|(a, b)| test(rules, a, b)).collect()
 }
 
-pub(crate) fn find(positions: &[Position], cusps: &[f64; 12], settings: &Settings) -> Vec<Aspect> {
+pub(crate) fn find(positions: &[Position], houses: &Houses, settings: &Settings) -> Vec<Aspect> {
     let rules = inside(settings);
     let bodies = bodies(positions);
     let mut found = Vec::new();
@@ -192,7 +195,7 @@ pub(crate) fn find(positions: &[Position], cusps: &[f64; 12], settings: &Setting
             }
         }
     }
-    found.extend(to_cusps(&rules, &bodies, cusps));
+    found.extend(to_cusps(&rules, &bodies, houses));
     found
 }
 
@@ -201,6 +204,6 @@ pub(crate) fn cross(rules: &Rules, first: &Chart, second: &Chart) -> Vec<Aspect>
     let (from, to) = (bodies(&first.positions), bodies(&second.positions));
     let pairs = from.iter().flat_map(|a| to.iter().map(move |b| (*a, *b)));
     let mut found: Vec<_> = pairs.filter_map(|(a, b)| test(rules, a, b)).collect();
-    found.extend(to_cusps(rules, &from, &second.houses.cusps));
+    found.extend(to_cusps(rules, &from, &second.houses));
     found
 }

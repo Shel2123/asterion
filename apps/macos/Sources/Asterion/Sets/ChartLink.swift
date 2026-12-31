@@ -13,10 +13,10 @@ struct ChartLink: Equatable {
 
     var isComplete: Bool {
         switch kind {
-        case .natal: bases.isEmpty
         case .composite, .average: bases.count >= 2
+        case .arcProgression(let degrees, let lifeAmount, _): bases.count == 1 && degrees > 0 && lifeAmount > 0
         case .progression(let amount, _, let lifeAmount, _): bases.count == 1 && amount > 0 && lifeAmount > 0
-        default: bases.count == 1
+        default: bases.count == kind.leastBases
         }
     }
 }

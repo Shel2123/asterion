@@ -89,6 +89,7 @@ struct WheelPainter {
     }
 
     func drawHouses(_ context: inout GraphicsContext, from inside: Double) {
+        guard chart.houses.exist else { return }
         for (index, cusp) in chart.houses.cusps.enumerated() {
             let color =
                 switch index {

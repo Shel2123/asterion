@@ -24,6 +24,10 @@ func message(for error: any Error) -> String {
     case .BadBackup: "Это не копия данных этой программы, или файл повреждён. Текущие данные не тронуты."
     case .TooNew: "Файл создан более новой версией программы."
     case .BadSet: "Это не набор карт Asterion, или файл повреждён."
+    case .UnknownKind(let chart, let kind):
+        "Карта «\(chart)» неизвестного типа (\(kind)). Файл не открыт и не изменён."
+    case .BadParameter(let chart, let parameter):
+        "У карты «\(chart)» неверный или лишний параметр «\(parameter)». Набор не принят, файл не изменён."
     case .NotSmh: "Это не файл карт Sotis, или он повреждён. Ничего не открыто."
     case .NoCharts: "В файле нет ни одной карты, которую можно открыть."
     case .Cycle: "Карты ссылаются друг на друга по кругу."

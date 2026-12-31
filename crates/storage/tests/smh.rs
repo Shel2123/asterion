@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use astro_core::{Body, ChartKind, LinkError, Period, Settings};
+use astro_core::{
+    BaresmaWay, Body, ChartKind, DirectionWay, LinkError, Period, ProgressionWay, Settings,
+    ThematicTarget,
+};
 use geo_time::Zones;
 use storage::{ChartSet, ImportedSet, NoteReason, StoreError};
 
@@ -341,4 +344,85 @@ fn real_files_come_through_twice() {
         }
     }
     println!("{} files, {total} charts", list.len());
+}
+
+#[test]
+fn every_code_of_the_registry_is_known() {
+    let progression = |way| ChartKind::FixedProgression { way };
+    let direction = |way| ChartKind::FixedDirection { way };
+    let on = |target, cusp| ChartKind::Thematic { target, cusp };
+    let object = |body| ThematicTarget::Object { body };
+    let mut expected = vec![
+        ("2;;PR_1D1MM", progression(ProgressionWay::DayForMonth)),
+        // The letter after the second digit is Cyrillic in Sotis.
+        (
+            "2;;PR_1D1\u{422}SUN",
+            progression(ProgressionWay::DayForWeekSolarArc),
+        ),
+        ("2;;PR_MCSUN", progression(ProgressionWay::MidheavenBySun)),
+        (
+            "2;;PR_ARCMC;0.98564736629;1;0",
+            ChartKind::ArcProgression {
+                degrees: 0.985_647_366_29,
+                life_amount: 1.0,
+                life_unit: Period::TropicalYear,
+            },
+        ),
+        (
+            "3;;DR_PROFECT;0;;30",
+            ChartKind::Profection {
+                degrees: 30.0,
+                period: Period::TropicalYear,
+            },
+        ),
+        (
+            "3;;DR_PROFECT;5",
+            ChartKind::Profection {
+                degrees: 1.0,
+                period: Period::TropicalMonth,
+            },
+        ),
+        ("3;;DR_ANTISS", direction(DirectionWay::Mirror)),
+        ("1;;CANTIS", direction(DirectionWay::Contrantiscia)),
+        ("4;;RT_FLUNAR", ChartKind::PhaseLunar),
+        ("4;;RT_TNODE", ChartKind::NodeReturn { number: 0 }),
+        ("4;;RT_TNODE;2", ChartKind::NodeReturn { number: 2 }),
+        ("0;;PRENAT", ChartKind::PrenatalMirror),
+    ];
+    let with_base = expected.len();
+    expected.extend([
+        ("0;;DRAGON", ChartKind::Draconic),
+        (
+            "0;;BARESMA_ZO",
+            ChartKind::Baresma {
+                way: BaresmaWay::SignFromAries,
+            },
+        ),
+        ("1;;ECLIPSE", ChartKind::Eclipse),
+        ("0;;THEMATIC;0;0;", on(object(Body::Sun), 1)),
+        ("0;;THEMATIC;11;4", on(object(Body::SouthNode), 5)),
+        ("0;;THEMATIC;;9;3", on(ThematicTarget::Sign { sign: 3 }, 10)),
+    ]);
+    let mut charts = vec![birth()];
+    charts.extend(expected.iter().map(|(init, _)| event(init)));
+    // Neither, both, and a cusp and a period that do not exist.
+    let unknown = [
+        "0;;THEMATIC;;0;",
+        "0;;THEMATIC;1;0;1",
+        "0;;THEMATIC;1;12;",
+        "3;;DR_PROFECT;12;;30",
+        "2;;PR_SPBIA_PERON",
+    ];
+    charts.extend(unknown.map(event));
+
+    let found = read(&file(&charts)).unwrap();
+    assert_eq!(found.notes.len(), unknown.len());
+    for set in [&found.set, &saved_and_read(&found.set)] {
+        assert_eq!(set.charts.len(), expected.len() + 1);
+        for (i, (chart, (init, kind))) in set.charts[1..].iter().zip(&expected).enumerate() {
+            assert_eq!(chart.kind, *kind, "{init}");
+            assert_eq!(chart.bases.len(), usize::from(i < with_base), "{init}");
+            assert_eq!(chart.cross_orbs, kind.cross_orbs());
+        }
+    }
 }

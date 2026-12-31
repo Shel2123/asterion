@@ -50,6 +50,8 @@ pub enum ChartProblem {
         planet: Body,
         next: Option<f64>,
     },
+    /// The sky never comes to what the chart asks for, or not within reach.
+    NoMoment,
     BadNumbers,
     Calculation {
         detail: String,
@@ -70,6 +72,7 @@ impl From<KindError> for ChartProblem {
     fn from(e: KindError) -> Self {
         match e {
             KindError::NoReturn { planet, next } => Self::NoReturn { planet, next },
+            KindError::NoMoment => Self::NoMoment,
             KindError::BadNumbers => Self::BadNumbers,
             KindError::Ephemeris(e) => Self::Calculation {
                 detail: e.to_string(),

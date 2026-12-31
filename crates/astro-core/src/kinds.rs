@@ -3,10 +3,15 @@
 use serde::{Deserialize, Serialize};
 
 use crate::angle::difference;
+use crate::directions::{adopt, profection, special as special_direction, turn};
+use crate::eclipses::last_eclipse;
 use crate::ephemeris::Session;
+use crate::moments::{mini_solar, node_near, phase_before};
+use crate::progressions::{between_days, by_arc, fixed};
+use crate::special::{baresma, draconic, thematic};
 use crate::{
-    Body, Chart, ChartInput, Ephemeris, EphemerisError, Houses, OrbScheme, Position, Settings,
-    calculate, norm360, returns,
+    BaresmaWay, Body, Chart, ChartInput, DirectionWay, Ephemeris, EphemerisError, Houses,
+    OrbScheme, Position, ProgressionWay, Settings, ThematicTarget, calculate, norm360, returns,
 };
 
 pub(crate) const TROPICAL_YEAR: f64 = 365.2422;
@@ -72,6 +77,17 @@ pub enum ChartKind {
         life_amount: f64,
         life_unit: Period,
     },
+    /// A progression with a rule of its own.
+    FixedProgression {
+        way: ProgressionWay,
+    },
+    /// The midheaven goes by so many degrees for `life_amount` of `life_unit`, and the chart is of
+    /// the moment when it gets there.
+    ArcProgression {
+        degrees: f64,
+        life_amount: f64,
+        life_unit: Period,
+    },
     /// The whole base chart turns by so many degrees for a period.
     Direction {
         degrees: f64,
@@ -83,6 +99,38 @@ pub enum ChartKind {
         planet: Body,
         day_for_year: bool,
     },
+    /// A direction with a rule of its own.
+    FixedDirection {
+        way: DirectionWay,
+    },
+    /// The planets turn by so many degrees for a period, and so does the midheaven.
+    Profection {
+        degrees: f64,
+        period: Period,
+    },
+    /// The Moon is as far from the Sun as in the base chart, for the last time before the event.
+    PhaseLunar,
+    /// The Sun is a whole number of signs away from its place, nearest to the event.
+    MiniSolar,
+    /// The lunar node is where it was, so many times 18.5 years after the base chart. The chart is
+    /// of the place of the base chart.
+    NodeReturn {
+        number: u8,
+    },
+    /// The previous return of the node, before the base chart.
+    PrenatalMirror,
+    /// Longitudes counted from the north node.
+    Draconic,
+    Baresma {
+        way: BaresmaWay,
+    },
+    /// The first moment after the event when the target stands on a cusp, 1..=12.
+    Thematic {
+        target: ThematicTarget,
+        cusp: u8,
+    },
+    /// The last eclipse before the event.
+    Eclipse,
     Composite,
     Average,
 }
@@ -117,7 +165,11 @@ impl ChartKind {
     /// How many base charts the kind needs, from and to.
     pub fn base_count(self) -> (u32, u32) {
         match self {
-            Self::Natal => (0, 0),
+            Self::Natal
+            | Self::Draconic
+            | Self::Baresma { .. }
+            | Self::Thematic { .. }
+            | Self::Eclipse => (0, 0),
             Self::Composite | Self::Average => (2, u32::MAX),
             _ => (1, 1),
         }
@@ -126,11 +178,30 @@ impl ChartKind {
     pub fn orb_set(self) -> OrbSet {
         match self {
             // The average chart is an ordinary one, only its moment is counted.
-            Self::Natal | Self::Average => OrbSet::Natal,
-            Self::Transit | Self::ReverseTransit => OrbSet::Transit,
-            Self::Return { .. } => OrbSet::Return,
-            Self::Rudhyar | Self::Progression { .. } => OrbSet::Progression,
-            Self::Direction { .. } | Self::ArcDirection { .. } => OrbSet::Direction,
+            Self::Natal
+            | Self::Average
+            | Self::Draconic
+            | Self::Baresma { .. }
+            | Self::Thematic { .. }
+            | Self::PrenatalMirror => OrbSet::Natal,
+            Self::Transit
+            | Self::Eclipse
+            | Self::FixedDirection {
+                way: DirectionWay::Antiscia | DirectionWay::Contrantiscia,
+            } => OrbSet::Transit,
+            Self::Return { .. } | Self::PhaseLunar | Self::MiniSolar | Self::NodeReturn { .. } => {
+                OrbSet::Return
+            }
+            // Sotis counts the reverse transit among the progressions.
+            Self::ReverseTransit
+            | Self::Rudhyar
+            | Self::Progression { .. }
+            | Self::FixedProgression { .. }
+            | Self::ArcProgression { .. } => OrbSet::Progression,
+            Self::Direction { .. }
+            | Self::ArcDirection { .. }
+            | Self::FixedDirection { .. }
+            | Self::Profection { .. } => OrbSet::Direction,
             Self::Composite => OrbSet::Composite,
         }
     }
@@ -164,6 +235,8 @@ pub enum KindError {
     /// `next` is the first return after the event, if there is one within reach.
     #[error("no return of {planet:?}")]
     NoReturn { planet: Body, next: Option<f64> },
+    #[error("the moment that the chart needs was not found")]
+    NoMoment,
     #[error("the numbers of the progression or direction are not usable")]
     BadNumbers,
 }
@@ -177,7 +250,7 @@ pub(crate) struct Base<'a> {
 }
 
 impl Base<'_> {
-    fn moment(&self) -> f64 {
+    pub fn moment(&self) -> f64 {
         self.chart.input.jd_ut
     }
 }
@@ -247,11 +320,49 @@ pub(crate) fn derive(
             chart.refresh_aspects();
             Ok(chart)
         }
+        ChartKind::FixedProgression {
+            way: ProgressionWay::Goloushkin,
+        } => {
+            let kind = ChartKind::Progression {
+                amount: 1.0,
+                unit: Period::TrueDay,
+                life_amount: 1.0,
+                life_unit: Period::TropicalYear,
+            };
+            derive(ephemeris, &Request { kind, ..*request }, bases)
+        }
+        ChartKind::FixedProgression { way } => fixed(ephemeris, request, &bases[0], way),
+        ChartKind::ArcProgression {
+            degrees,
+            life_amount,
+            life_unit,
+        } => by_arc(
+            ephemeris,
+            request,
+            &bases[0],
+            degrees,
+            life_amount * life_unit.days(),
+        ),
+        ChartKind::FixedDirection { way } => special_direction(ephemeris, request, &bases[0], way),
+        ChartKind::Profection { degrees, period } => {
+            let rate = direction_rate(degrees, period)?;
+            profection(ephemeris, request, &bases[0], rate)
+        }
+        ChartKind::PhaseLunar | ChartKind::MiniSolar => {
+            Ok(at(fixed_return(ephemeris, request, &bases[0])?)?)
+        }
+        ChartKind::NodeReturn { number } => {
+            node_chart(ephemeris, request, &bases[0], f64::from(number))
+        }
+        ChartKind::PrenatalMirror => node_chart(ephemeris, request, &bases[0], -1.0),
+        ChartKind::Draconic => Ok(draconic(at(event.jd_ut)?)),
+        ChartKind::Baresma { way } => Ok(baresma(at(event.jd_ut)?, way)),
+        ChartKind::Thematic { target, cusp } => {
+            Ok(at(thematic(ephemeris, request, target, cusp)?)?)
+        }
+        ChartKind::Eclipse => Ok(at(last_eclipse(ephemeris, event, settings)?)?),
         ChartKind::Direction { degrees, period } => {
-            if !degrees.is_finite() || matches!(period, Period::Hour | Period::TrueDay) {
-                return Err(KindError::BadNumbers);
-            }
-            let rate = degrees / period.days();
+            let rate = direction_rate(degrees, period)?;
             // Sotis counts from the entered moment here, even when the base is a return.
             let arc = sign * (event.jd_ut - bases[0].event.jd_ut) * rate;
             turned(&bases[0], arc, rate)
@@ -265,6 +376,51 @@ pub(crate) fn derive(
         }
         ChartKind::Composite => composite(ephemeris, request, bases),
     }
+}
+
+/// Degrees for a day. Sotis has no directions by the hour or the true day.
+fn direction_rate(degrees: f64, period: Period) -> Result<f64, KindError> {
+    if !degrees.is_finite() || matches!(period, Period::Hour | Period::TrueDay) {
+        return Err(KindError::BadNumbers);
+    }
+    Ok(degrees / period.days())
+}
+
+/// The moment of a return that has no planet to choose.
+fn fixed_return(ephemeris: &Ephemeris, request: &Request, base: &Base) -> Result<f64, KindError> {
+    let place = |body| {
+        let found = base.chart.position(body).ok_or(KindError::BadNumbers);
+        found.map(|p| p.longitude)
+    };
+    let sun = place(Body::Sun)?;
+    let event = request.event.jd_ut;
+    let session = ephemeris.session(request.event, request.settings)?;
+    if request.kind == ChartKind::MiniSolar {
+        mini_solar(&session, event, sun)
+    } else {
+        phase_before(&session, event, norm360(place(Body::Moon)? - sun))
+    }
+}
+
+/// Sotis looks for the returns of the node around these many days.
+const NODE_DAYS: f64 = 6756.9807;
+
+/// The chart of the return of the node nearest to so many periods after the birth, at its place.
+fn node_chart(
+    ephemeris: &Ephemeris,
+    request: &Request,
+    base: &Base,
+    periods: f64,
+) -> Result<Chart, KindError> {
+    let node = base.chart.position(Body::NorthNode);
+    let node = node.ok_or(KindError::BadNumbers)?.longitude;
+    let home = base.event;
+    let jd_ut = {
+        let session = ephemeris.session(home, request.settings)?;
+        node_near(&session, home.jd_ut + periods * NODE_DAYS, node)?
+    };
+    let input = ChartInput { jd_ut, ..home };
+    Ok(calculate(ephemeris, input, request.settings)?)
 }
 
 /// The middle of several moments and places.
@@ -302,40 +458,23 @@ fn day_of_year(jd: f64) -> f64 {
     jd - new_year(year)
 }
 
-fn slow_down(chart: &mut Chart, ratio: f64) {
+pub(crate) fn slow_down(chart: &mut Chart, ratio: f64) {
     for p in &mut chart.positions {
         p.speed *= ratio;
     }
 }
 
+/// The planets of a day for a tropical year; the houses move evenly between whole days.
 fn rudhyar(ephemeris: &Ephemeris, request: &Request, base: &Base) -> Result<Chart, KindError> {
-    let event = request.event;
     let start = base.moment();
-    let mut days = (event.jd_ut - start) / TROPICAL_YEAR;
-    if request.converse {
-        days = -days;
-    }
-    let at = |days: f64| {
-        let input = ChartInput {
-            jd_ut: start + days,
-            ..event
-        };
-        calculate(ephemeris, input, request.settings)
+    let sign = if request.converse { -1.0 } else { 1.0 };
+    let days = sign * (request.event.jd_ut - start) / TROPICAL_YEAR;
+    let input = ChartInput {
+        jd_ut: start + days,
+        ..request.event
     };
-    let mut chart = at(days)?;
-    let whole = days.trunc();
-    let (from, to) = (at(whole)?.houses, at(whole + 1.0)?.houses);
-    let between = |a: f64, b: f64| norm360(a + difference(b, a).abs() * (days - whole));
-    for (cusp, (&a, &b)) in chart
-        .houses
-        .cusps
-        .iter_mut()
-        .zip(from.cusps.iter().zip(&to.cusps))
-    {
-        *cusp = between(a, b);
-    }
-    chart.houses.ascendant = between(from.ascendant, to.ascendant);
-    chart.houses.midheaven = between(from.midheaven, to.midheaven);
+    let mut chart = calculate(ephemeris, input, request.settings)?;
+    chart.houses = between_days(ephemeris, request, start, days)?;
     slow_down(&mut chart, 1.0 / TROPICAL_YEAR);
     chart.move_fortune();
     chart.refresh();
@@ -373,40 +512,6 @@ fn planet_arc(
     let (to, speed) = find(request.event)?;
     let later = request.event.jd_ut > base.event.jd_ut;
     Ok((sign * forward(to - from, later), speed))
-}
-
-/// The base chart turned by an arc as a whole.
-fn turn(
-    ephemeris: &Ephemeris,
-    request: &Request,
-    base: &Base,
-    arc: f64,
-    rate: f64,
-) -> Result<Chart, KindError> {
-    let mut chart = base.chart.clone();
-    let shift = |x: f64| norm360(x + arc);
-    for p in &mut chart.positions {
-        p.longitude = shift(p.longitude);
-        p.antiscion = norm360(p.antiscion - arc);
-        p.speed = rate;
-        p.stationary = false;
-    }
-    let houses = &mut chart.houses;
-    houses.cusps = houses.cusps.map(shift);
-    houses.ascendant = shift(houses.ascendant);
-    houses.midheaven = shift(houses.midheaven);
-    chart.input = request.event;
-    adopt(ephemeris, &mut chart, request.settings)?;
-    Ok(chart)
-}
-
-/// The numbers came from the base charts, so only the orbs are of the chart's own settings.
-fn adopt(ephemeris: &Ephemeris, chart: &mut Chart, own: &Settings) -> Result<(), EphemerisError> {
-    chart.settings.orbs = own.orbs.clone();
-    chart.settings.major_aspects_within_signs = own.major_aspects_within_signs;
-    chart.restamp(ephemeris)?;
-    chart.refresh();
-    Ok(())
 }
 
 /// The middle of the shorter arc. Of two opposite points, the one 90° after the first.

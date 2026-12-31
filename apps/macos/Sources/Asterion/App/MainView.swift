@@ -49,6 +49,14 @@ struct MainView: View {
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
             }
         }
+        .alert("Сохранить в новом формате?", isPresented: $model.oldFile.isPresent, presenting: model.oldFile) { old in
+            Button("Сохранить") { model.saveSet(old.tab, to: old.file) }
+            // After the alert is gone: another old file may need the same question.
+            Button("Сохранить как…") { Task { model.saveSet(old.tab, asNew: true) } }
+            Button("Отмена", role: .cancel) {}
+        } message: { old in
+            Text("Файл «\(old.file.lastPathComponent)» создан прежней версией Asterion. После сохранения она его больше не откроет.")
+        }
         .messages(of: model, in: .main) { model.sheet = .review(nil) }
     }
 

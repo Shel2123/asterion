@@ -124,6 +124,7 @@ pub struct Position {
 
 #[uniffi::remote(Record)]
 pub struct Houses {
+    pub exist: bool,
     pub requested: HouseSystem,
     pub used: HouseSystem,
     pub cusps: Cusps,
@@ -474,6 +475,61 @@ pub enum Period {
 }
 
 #[uniffi::remote(Enum)]
+pub enum ProgressionWay {
+    DayForMonth,
+    DayForMonthSolarArc,
+    DayForWeek,
+    DayForWeekSolarArc,
+    MonthForYear,
+    DayForYearSolarArc,
+    MidheavenBySun,
+    SpbaaSlow,
+    SpbaaFast,
+    Karmic,
+    KarmicNine,
+    Goloushkin,
+}
+
+#[uniffi::remote(Enum)]
+pub enum DirectionWay {
+    Mirror,
+    Retrograde,
+    Karmic,
+    Antiscia,
+    Contrantiscia,
+}
+
+#[uniffi::remote(Enum)]
+pub enum BaresmaWay {
+    Sign,
+    SignFromAries,
+    Degree,
+}
+
+#[uniffi::remote(Enum)]
+pub enum ThematicTarget {
+    Object { body: Body },
+    Sign { sign: u8 },
+}
+
+#[uniffi::remote(Enum)]
+pub enum EclipseKind {
+    Total,
+    Partial,
+    Annular,
+    Hybrid,
+    Penumbral,
+}
+
+#[uniffi::remote(Record)]
+pub struct Eclipse {
+    pub jd_ut: f64,
+    pub is_solar: bool,
+    pub kind: EclipseKind,
+    pub saros: Option<i32>,
+}
+
+#[uniffi::remote(Enum)]
 pub enum ChartKind {
     Natal,
     Transit,
@@ -489,6 +545,14 @@ pub enum ChartKind {
         life_amount: f64,
         life_unit: Period,
     },
+    FixedProgression {
+        way: ProgressionWay,
+    },
+    ArcProgression {
+        degrees: f64,
+        life_amount: f64,
+        life_unit: Period,
+    },
     Direction {
         degrees: f64,
         period: Period,
@@ -497,6 +561,28 @@ pub enum ChartKind {
         planet: Body,
         day_for_year: bool,
     },
+    FixedDirection {
+        way: DirectionWay,
+    },
+    Profection {
+        degrees: f64,
+        period: Period,
+    },
+    PhaseLunar,
+    MiniSolar,
+    NodeReturn {
+        number: u8,
+    },
+    PrenatalMirror,
+    Draconic,
+    Baresma {
+        way: BaresmaWay,
+    },
+    Thematic {
+        target: ThematicTarget,
+        cusp: u8,
+    },
+    Eclipse,
     Composite,
     Average,
 }
@@ -544,6 +630,7 @@ pub enum NoteReason {
 pub enum ChartProblem {
     Base { id: u32 },
     NoReturn { planet: Body, next: Option<f64> },
+    NoMoment,
     BadNumbers,
     Calculation { detail: String },
 }

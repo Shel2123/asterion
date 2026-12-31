@@ -159,7 +159,7 @@ struct ReportHeader {
                 tab.client?.timeStatus.title ?? ""
             }
         rows.append(("Время карты", status))
-        rows.append(("Дома", chart.houses.used.title))
+        rows.append(("Дома", chart.houses.title))
         rows.append(("Расчёт", chart.settings.summary))
         rows.append((
             "Версии",
@@ -199,8 +199,10 @@ struct GridsPage: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Panel(title: "Аспекты к куспидам") {
-                AspectGrid(chart: chart, rows: (1...12).map { .cusp($0) }).frame(maxWidth: .infinity)
+            if chart.houses.exist {
+                Panel(title: "Аспекты к куспидам") {
+                    AspectGrid(chart: chart, rows: (1...12).map { .cusp($0) }).frame(maxWidth: .infinity)
+                }
             }
             Panel(title: "Аспекты между планетами") {
                 AspectGrid(chart: chart, rows: chart.positions.dropFirst().map { .body($0.body) })

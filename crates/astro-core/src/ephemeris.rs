@@ -29,6 +29,8 @@ pub enum EphemerisError {
     Body { body: Body, message: String },
     #[error("calculation of houses failed: {0}")]
     Houses(String),
+    #[error("search for an eclipse failed: {0}")]
+    Eclipse(String),
     #[error("calculation of the ayanamsa failed: {0}")]
     Ayanamsa(String),
 }
@@ -57,11 +59,13 @@ pub(crate) struct Session {
     flags: c_int,
     zodiac_flag: c_int,
     ayanamsa: f64,
+    node: c_int,
+    lilith: c_int,
     _guard: MutexGuard<'static, ()>,
 }
 
 impl Session {
-    /// Longitude and speed of a planet, from the Sun to Pluto.
+    /// Longitude and speed of a planet, a node or Lilith.
     pub fn longitude(&self, body: Body, jd_ut: f64) -> Result<(f64, f64), EphemerisError> {
         let id = match body {
             Body::Sun => swe::SE_SUN,
@@ -74,10 +78,102 @@ impl Session {
             Body::Uranus => swe::SE_URANUS,
             Body::Neptune => swe::SE_NEPTUNE,
             Body::Pluto => swe::SE_PLUTO,
-            _ => return Err(EphemerisError::BadInput),
+            Body::NorthNode | Body::SouthNode => self.node,
+            Body::Lilith => self.lilith,
+            Body::Fortune => return Err(EphemerisError::BadInput),
         };
         let p = Ephemeris::body(jd_ut, body, id, self.flags)?;
-        Ok((p.longitude, p.speed))
+        let opposite = if body == Body::SouthNode { 180.0 } else { 0.0 };
+        Ok((norm360(p.longitude + opposite), p.speed))
+    }
+
+    /// Houses at any moment and place, in the zodiac of the session.
+    pub fn houses(&self, input: ChartInput, system: HouseSystem) -> Result<Houses, EphemerisError> {
+        Ephemeris::houses(input, system, self.zodiac_flag)
+    }
+
+    /// Apparent longitude, latitude and distance in astronomical units from the centre of the Earth.
+    pub fn geocentric(&self, body: Body, jd_ut: f64) -> Result<[f64; 3], EphemerisError> {
+        let id = match body {
+            Body::Sun => swe::SE_SUN,
+            Body::Moon => swe::SE_MOON,
+            _ => return Err(EphemerisError::BadInput),
+        };
+        let mut xx = [0.0; 6];
+        let mut message = Message::new();
+        // SAFETY: the session holds the lock; the library writes six doubles and at most 256 bytes.
+        let rc = unsafe {
+            swe::swe_calc_ut(
+                jd_ut,
+                id,
+                swe::SEFLG_SWIEPH,
+                xx.as_mut_ptr(),
+                message.0.as_mut_ptr(),
+            )
+        };
+        if rc < 0 {
+            return Err(EphemerisError::Body {
+                body,
+                message: message.text(),
+            });
+        }
+        Ok([xx[0], xx[1], xx[2]])
+    }
+
+    /// The greatest moment and the flags of the nearest eclipse after a moment, or before it.
+    pub fn eclipse(
+        &self,
+        is_solar: bool,
+        jd_ut: f64,
+        backward: bool,
+    ) -> Result<(f64, c_int), EphemerisError> {
+        let when = if is_solar {
+            swe::swe_sol_eclipse_when_glob
+        } else {
+            swe::swe_lun_eclipse_when
+        };
+        let mut times = [0.0; 10];
+        let mut message = Message::new();
+        // SAFETY: the session holds the lock; the library writes ten doubles and at most 256 bytes.
+        let flags = unsafe {
+            when(
+                jd_ut,
+                swe::SEFLG_SWIEPH,
+                0,
+                times.as_mut_ptr(),
+                c_int::from(backward),
+                message.0.as_mut_ptr(),
+            )
+        };
+        if flags <= 0 {
+            return Err(EphemerisError::Eclipse(message.text()));
+        }
+        Ok((times[0], flags))
+    }
+
+    /// The number of the saros series.
+    pub fn saros(&self, is_solar: bool, jd_ut: f64) -> Option<i32> {
+        let mut place = [0.0; 10];
+        let mut about = [0.0; 20];
+        let mut message = Message::new();
+        let how = if is_solar {
+            swe::swe_sol_eclipse_where
+        } else {
+            swe::swe_lun_eclipse_how
+        };
+        // SAFETY: the session holds the lock; the buffers have the sizes the library documents.
+        let flags = unsafe {
+            how(
+                jd_ut,
+                swe::SEFLG_SWIEPH,
+                place.as_mut_ptr(),
+                about.as_mut_ptr(),
+                message.0.as_mut_ptr(),
+            )
+        };
+        // Zero flags only mean that the Moon is under the horizon somewhere. The library puts
+        // -99999999 where the series is unknown.
+        (flags >= 0 && about[9] > 0.0 && about[9].abs() < 1000.0).then_some(about[9] as i32)
     }
 }
 
@@ -173,6 +269,14 @@ impl Ephemeris {
             flags: flags | zodiac_flag,
             zodiac_flag,
             ayanamsa,
+            node: match settings.node {
+                NodeKind::True => swe::SE_TRUE_NODE,
+                NodeKind::Mean => swe::SE_MEAN_NODE,
+            },
+            lilith: match settings.lilith {
+                LilithKind::Mean => swe::SE_MEAN_APOG,
+                LilithKind::Osculating => swe::SE_OSCU_APOG,
+            },
             _guard: guard,
         })
     }
@@ -183,17 +287,9 @@ impl Ephemeris {
         settings: &Settings,
     ) -> Result<Raw, EphemerisError> {
         let session = self.session(input, settings)?;
-        let (flags, zodiac_flag) = (session.flags, session.zodiac_flag);
+        let flags = session.flags;
         let jd_ut = input.jd_ut;
 
-        let node = match settings.node {
-            NodeKind::True => swe::SE_TRUE_NODE,
-            NodeKind::Mean => swe::SE_MEAN_NODE,
-        };
-        let lilith = match settings.lilith {
-            LilithKind::Mean => swe::SE_MEAN_APOG,
-            LilithKind::Osculating => swe::SE_OSCU_APOG,
-        };
         let list = [
             (Body::Sun, swe::SE_SUN),
             (Body::Moon, swe::SE_MOON),
@@ -205,8 +301,8 @@ impl Ephemeris {
             (Body::Uranus, swe::SE_URANUS),
             (Body::Neptune, swe::SE_NEPTUNE),
             (Body::Pluto, swe::SE_PLUTO),
-            (Body::NorthNode, node),
-            (Body::Lilith, lilith),
+            (Body::NorthNode, session.node),
+            (Body::Lilith, session.lilith),
         ];
         let mut bodies = Vec::with_capacity(list.len() + 2);
         for (body, id) in list {
@@ -222,7 +318,7 @@ impl Ephemeris {
             }
         }
 
-        let houses = Self::houses(input, settings.house_system, zodiac_flag)?;
+        let houses = session.houses(input, settings.house_system)?;
 
         Ok(Raw {
             bodies,
@@ -329,6 +425,7 @@ impl Ephemeris {
         let mut twelve = [0.0; 12];
         twelve.copy_from_slice(&cusps[1..13]);
         Ok(Houses {
+            exist: true,
             requested,
             used,
             cusps: twelve,

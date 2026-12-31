@@ -30,7 +30,7 @@ struct DetailsForm: View {
             }
             if let chart = tab.chart {
                 Section("Расчёт") {
-                    LabeledContent("Дома", value: chart.houses.used.title)
+                    LabeledContent("Дома", value: chart.houses.title)
                     LabeledContent("Настройки") { Text(chart.settings.summary) }
                     LabeledContent("ΔT") {
                         Text("\(chart.deltaTSeconds, format: .number.precision(.fractionLength(1))) с")

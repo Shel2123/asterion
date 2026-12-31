@@ -113,6 +113,17 @@ final class RecordForm {
         }
     }
 
+    /// The clock at the greatest eclipse. The next whole minute, so that the eclipse is not after it.
+    func show(eclipse: Eclipse) {
+        let jd = ((eclipse.jdUt * 1440 + 1.0 / 60).rounded(.up)) / 1440
+        if let zone, let there = try? engine.timeAt(jdUt: jd, zone: zone) {
+            show(there.local)
+        } else {
+            show(try? engine.civil(moment: Moment(jdUt: jd, offsetSeconds: offset ?? 0)))
+        }
+        refresh()
+    }
+
     /// The fields show seconds; an untouched place keeps its full precision.
     @ObservationIgnored private var savedPlace: (String, String, Place)?
 
