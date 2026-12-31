@@ -71,6 +71,7 @@ tasks:
       - cp apps/macos/.build/release/Asterion {{.APP}}/Contents/MacOS/
       - cp apps/macos/Info.plist {{.APP}}/Contents/
       - cp -R data {{.APP}}/Contents/Resources/data
+      - cp LICENSE {{.APP}}/Contents/Resources/
       - codesign --force --sign - {{.APP}}
 
   mac:run:
@@ -90,6 +91,22 @@ tasks:
       - rm -rf /Applications/.Asterion.new.app && ditto {{.APP}} /Applications/.Asterion.new.app
       - codesign --verify --deep --strict /Applications/.Asterion.new.app
       - rm -rf /Applications/Asterion.app && mv /Applications/.Asterion.new.app /Applications/Asterion.app
+
+  mac:release:
+    desc: Pack Asterion.app for a release on GitHub
+    vars:
+      VERSION:
+        sh: plutil -extract CFBundleShortVersionString raw apps/macos/Info.plist
+      ZIP: build/Asterion-{{.VERSION}}-arm64.zip
+    cmds:
+      # The linker does not notice a new engine library by itself.
+      - rm -f apps/macos/.build/release/Asterion
+      # No paths of this computer in the program. A task called from here would not get the variable.
+      - RUSTFLAGS="--remap-path-prefix={{.HOME}}=/build" task mac:build
+      - if strings -a {{.APP}}/Contents/MacOS/Asterion | grep -F '{{.HOME}}'; then exit 1; fi
+      - codesign --verify --deep --strict {{.APP}}
+      - rm -f {{.ZIP}} && ditto -c -k --keepParent {{.APP}} {{.ZIP}}
+      - cd build && shasum -a 256 Asterion-{{.VERSION}}-arm64.zip | tee Asterion-{{.VERSION}}-arm64.zip.sha256
 
   mac:shots:
     desc: Draw every screen with fictional records into build/shots
