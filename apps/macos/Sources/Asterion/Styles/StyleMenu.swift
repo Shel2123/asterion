@@ -25,6 +25,7 @@ struct StyleMenu: View {
     var body: some View {
         Menu(model.style?.name ?? "Стиль", systemImage: "text.book.closed") { StyleChoice(model: model) }
             .labelStyle(.titleAndIcon)
+            .fixedSize()
             .help("Стиль школы: система домов, орбисы, планеты. Сами карты не меняются")
     }
 }

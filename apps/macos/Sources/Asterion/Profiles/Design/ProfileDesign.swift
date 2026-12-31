@@ -74,7 +74,10 @@ final class ProfileDesign: Identifiable {
     }
 
     func addScreen() throws {
-        try apply(.addScreen(title: "Экран \(profile.screens.count + 1)"))
+        let taken = Set(profile.screens.indices.map(profile.screenTitle))
+        // One of these is free: there is one more of them than there are screens.
+        let title = (1...profile.screens.count + 1).map { "Экран \($0)" }.first { !taken.contains($0) }
+        try apply(.addScreen(title: title ?? ""))
         show(profile.screens.count - 1)
     }
 

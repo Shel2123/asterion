@@ -8,7 +8,7 @@ struct AntisciaPanel: View {
         Panel(title: "Антисы") {
             // Ten planets in two columns, as many as Sotis shows.
             let planets = chart.positions.filter { !$0.body.isPoint }
-            HStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
                 column(planets.prefix((planets.count + 1) / 2))
                 column(planets.suffix(planets.count / 2))
             }

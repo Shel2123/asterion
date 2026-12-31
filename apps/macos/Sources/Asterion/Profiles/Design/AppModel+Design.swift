@@ -12,7 +12,7 @@ extension AppModel {
     func designNew() {
         var empty = usualProfile
         empty.screen = 0
-        let screen = ProfileScreen(title: "", width: 1350, height: 760, panels: [])
+        let screen = ProfileScreen(title: "Экран 1", width: 1350, height: 760, panels: [])
         let profile = Profile(
             name: "", description: "", usesOpenCharts: true, slots: empty.profile.slots, screens: [screen])
         let source = OpenProfile(origin: .builtIn, profile: profile)

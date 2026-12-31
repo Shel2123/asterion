@@ -34,7 +34,7 @@ struct LiveWheel: View {
             Canvas { context, size in draw(size, shown)?.draw(in: &context) }
                 .contentShape(.rect)
                 .onContinuousHover { phase in
-                    guard case .active(let point) = phase else { return hint = nil }
+                    guard case .active(let point) = phase else { return (hint, list) = (nil, nil) }
                     hint = text(at: point, area.size).map { ($0, point) }
                 }
                 .gesture(SpatialTapGesture().onEnded { click(at: $0.location, area.size) })
@@ -90,8 +90,11 @@ struct LiveWheel: View {
             .background(.regularMaterial, in: .rect(cornerRadius: 6))
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line.opacity(0.6)) }
             .fixedSize()
-            .alignmentGuide(.leading) { isRight ? $0.width - point.x + 10 : -point.x - 14 }
-            .alignmentGuide(.top) { isLow ? $0.height - point.y + 10 : -point.y - 14 }
+            .padding(isRight ? .trailing : .leading, isRight ? size.width - point.x + 10 : point.x + 14)
+            .padding(isLow ? .bottom : .top, isLow ? size.height - point.y + 10 : point.y + 14)
+            .frame(
+                width: size.width, height: size.height,
+                alignment: Alignment(horizontal: isRight ? .trailing : .leading, vertical: isLow ? .bottom : .top))
             .allowsHitTesting(false)
     }
 }

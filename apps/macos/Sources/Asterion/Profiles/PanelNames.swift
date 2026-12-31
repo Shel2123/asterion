@@ -13,6 +13,8 @@ extension PanelContent {
 }
 
 extension PanelContent {
+    private static let newLabel = "Надпись"
+
     /// What the user can put on a screen, in the order of the menu.
     static let choices: [PanelContent] = [
         .wheel(
@@ -20,7 +22,7 @@ extension PanelContent {
             hidden: [], withoutAspects: []),
         .horary, .positions, .aspects(fromCusps: false, toCusps: false, from: [], to: []), .dignities, .antiscia,
         .starsAndPoints, .higherPlanets, .crosses, .events, .ruler, .title, .image,
-        .label(text: "Надпись", horizontal: .center, vertical: .center, owner: false),
+        .label(text: Self.newLabel, horizontal: .center, vertical: .center, owner: false),
     ]
 
     var title: String {
@@ -38,7 +40,9 @@ extension PanelContent {
         case .ruler: "30 градусов"
         case .title: "Данные карт"
         case .image: "Фотография"
-        case .label(let text, _, _, let owner): owner ? "Имя владельца" : "Надпись «\(text)»"
+        case .label(_, _, _, owner: true): "Имя владельца"
+        case .label(Self.newLabel, _, _, _): Self.newLabel
+        case .label(let text, _, _, _): "Надпись «\(text)»"
         case .status: "Статусная таблица"
         case .unsupported(let name): Self.title(ofSotis: name)
         }

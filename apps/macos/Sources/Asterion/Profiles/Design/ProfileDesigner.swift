@@ -57,17 +57,22 @@ struct ProfileDesigner: View {
             }
             .scrollIndicators(.never)
             Group {
-                Button("Экран левее", systemImage: "arrow.left") { model.perform { try design.moveScreen(by: -1) } }
+                screenButton("Экран левее", image: "arrow.left") { model.perform { try design.moveScreen(by: -1) } }
                     .disabled(design.screen == 0)
-                Button("Экран правее", systemImage: "arrow.right") { model.perform { try design.moveScreen(by: 1) } }
+                screenButton("Экран правее", image: "arrow.right") { model.perform { try design.moveScreen(by: 1) } }
                     .disabled(design.screen == design.profile.screens.count - 1)
-                Button("Убрать экран", systemImage: "minus") { model.perform { try design.removeScreen() } }
+                screenButton("Убрать экран", image: "minus") { model.perform { try design.removeScreen() } }
                     .disabled(design.profile.screens.count == 1)
-                Button("Добавить экран", systemImage: "plus") { model.perform { try design.addScreen() } }
+                screenButton("Добавить экран", image: "plus") { model.perform { try design.addScreen() } }
             }
             .labelStyle(FixedIconStyle())
         }
         .padding(10)
+    }
+
+    /// A button without a visible title: the title is shown under the mouse and read by VoiceOver.
+    private func screenButton(_ title: String, image: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: image, action: action).help(title).accessibilityLabel(title)
     }
 
     private var tools: some View {

@@ -76,6 +76,20 @@ struct DesignTests {
         #expect(design.profile == full)
     }
 
+    @Test func aNewScreenGetsAFreeName() throws {
+        let model = try started()
+        model.designNew()
+        let design = try design(model)
+        try design.addScreen()
+        try design.moveScreen(by: -1)
+        #expect(design.profile.screens.map(\.title) == ["Экран 2", "Экран 1"])
+        design.show(1)
+        try design.removeScreen()
+        try design.addScreen()
+        let titles = design.profile.screens.indices.map(design.profile.screenTitle)
+        #expect(Set(titles).count == titles.count)
+    }
+
     @Test func aProfileWithChartsOfItsOwnShowsThem() throws {
         let model = try started()
         let tab = try #require(model.active)
