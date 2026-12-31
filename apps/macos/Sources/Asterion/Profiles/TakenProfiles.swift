@@ -5,12 +5,25 @@ import SwiftUI
 /// What came over from the folder of Sotis, profile by profile.
 struct TakenProfiles: View {
     let taken: [TakenProfile]
+    var styles: [TakenStyle] = []
 
     var body: some View {
         Form {
             section(.full)
             section(.limited)
             section(.none)
+            if !styles.isEmpty {
+                Section("Стили: \(styles.count)") {
+                    ForEach(styles, id: \.name) { style in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(style.name)
+                            if !style.reasons.isEmpty {
+                                Text(style.reasons).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
             Section {
                 Text("Файлы Sotis только прочитаны и не изменены.").foregroundStyle(.secondary)
             }
@@ -77,7 +90,7 @@ extension AppModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.message = "Выберите папку программы Sotis. Она только читается и не изменяется."
-        panel.prompt = "Взять профили"
+        panel.prompt = "Взять"
         if panel.runModal() == .OK, let folder = panel.url { takeProfiles(from: folder) }
     }
 }

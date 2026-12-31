@@ -31,6 +31,8 @@ func message(for error: any Error) -> String {
     case .NotSmh: "Это не файл карт Sotis, или он повреждён. Ничего не открыто."
     case .NoCharts: "В файле нет ни одной карты, которую можно открыть."
     case .BadProfile: "Это не профиль экрана, или файл повреждён."
+    case .BadStyle: "Это не стиль, или файл повреждён."
+    case .NoStyles: "В этой папке нет стилей Sotis. Выберите папку программы Sotis."
     case .NoProfiles: "В этой папке нет профилей Sotis. Выберите папку программы Sotis или папку scr в ней."
     case .BadLinks(let detail): "Связи между картами нарушены. \(detail)"
     case .Storage(let detail): "Ошибка базы данных. \(detail)"

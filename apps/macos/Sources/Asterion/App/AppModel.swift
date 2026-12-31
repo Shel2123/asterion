@@ -31,7 +31,7 @@ final class AppModel {
         case details(OpenChart)
         case importNotes([SetNote])
         case profileCharts(ProfileRequest)
-        case takenProfiles([TakenProfile])
+        case takenProfiles([TakenProfile], [TakenStyle])
 
         var id: String {
             switch self {
@@ -79,6 +79,10 @@ final class AppModel {
     var removal: Removal?
     /// Built-in ones first, the usual one before all.
     var profiles: [OpenProfile] = []
+    /// The chosen style of a school. It lies over the settings of every open chart.
+    var style: Style?
+    var styles: [Style] = []
+    var damagedStyles: [String] = []
     /// Files of profiles that cannot be read.
     var damagedProfiles: [String] = []
     /// Where the two texts above are shown: the window used last.
@@ -105,6 +109,7 @@ final class AppModel {
         // Read before `reload`, which writes the list of open tabs.
         let list = tabsFile.map(OpenChartList.read)
         reloadProfiles()
+        reloadStyles()
         try reload()
         if let list { openTabs(list) }
     }
@@ -175,7 +180,8 @@ final class AppModel {
     // MARK: Open charts
 
     func calculate(_ tab: OpenChart) {
-        guard !tab.isSet else { return calculateSet(tab) }
+        guard !tab.isSet && !hasStyle(tab) else { return calculateSet(tab) }
+        tab.selected.calculated = nil
         do {
             let chart: Chart
             if tab.isUnsaved, let draft = tab.draft {
@@ -220,7 +226,11 @@ final class AppModel {
         }
     }
 
-    func openDraft(_ draft: ClientDraft) { add(OpenChart(draft: draft, profile: usualProfile)) }
+    func openDraft(_ draft: ClientDraft, own: [SettingField]? = nil) {
+        let tab = OpenChart(draft: draft, profile: usualProfile)
+        tab.selected.own = own
+        add(tab)
+    }
 
     /// A chart of the present moment for the place of the active chart, or for the last place used.
     func openNow() {
@@ -242,9 +252,10 @@ final class AppModel {
     }
 
     /// Changes only the open chart; the database waits for `writeToDatabase`.
-    func change(_ tab: OpenChart, to draft: ClientDraft) {
-        guard tab.draft != draft else { return }
-        tab.selected.change(to: draft)
+    func change(_ tab: OpenChart, to draft: ClientDraft, own: [SettingField]? = nil) {
+        guard tab.draft != draft || own != nil && tab.selected.own != own else { return }
+        if tab.draft != draft { tab.selected.change(to: draft) }
+        tab.selected.own = own ?? tab.selected.own
         tab.isSetChanged = tab.keepsFile
         calculate(tab)
         keepTabs()
@@ -271,6 +282,7 @@ final class AppModel {
         guard let client = tab.client else { return }
         tab.selected.draft = ClientDraft(client)
         tab.selected.isUnsaved = false
+        tab.selected.own = nil
         tab.isSetChanged = tab.keepsFile
         calculate(tab)
         keepTabs()
@@ -328,6 +340,7 @@ final class AppModel {
                 if !tab.members[index].isUnsaved && new != old {
                     isStale = isStale || new.differsInChart(from: old)
                     tab.members[index].draft = ClientDraft(new)
+                    tab.members[index].own = nil
                 }
             }
             if isStale {
@@ -343,6 +356,7 @@ final class AppModel {
     private func openTabs(_ list: OpenChartList) {
         for entry in list.entries {
             guard let tab = restore(entry) else { continue }
+            if entry.set == nil { tab.selected.own = entry.own }
             if let profile = entry.profile { restore(profile, in: tab) }
             tabs.append(tab)
         }
@@ -363,7 +377,8 @@ final class AppModel {
             $0.keepsFile
                 ? OpenChartList.Entry(set: openList($0), profile: $0.profile.saved)
                 : OpenChartList.Entry(
-                    clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil, profile: $0.profile.saved)
+                    clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil, profile: $0.profile.saved,
+                    own: $0.selected.own)
         }
         let list = OpenChartList(
             entries: entries, active: tabs.firstIndex { $0.id == activeID } ?? 0)
@@ -487,6 +502,7 @@ final class AppModel {
             try await inBackground { try $0.restore(file: from, safetyCopy: to) }
             // Numbers of records in the copy may belong to other people.
             closeAll()
+            reloadStyles()
             selection = nil
             try reload()
             notice = "Данные восстановлены. Прежние сохранены: \(safety.path(percentEncoded: false))"

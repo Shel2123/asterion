@@ -47,7 +47,8 @@ struct MainView: View {
             case .aspects(let list): InfoSheet(title: "Список аспектов") { AspectsTable(aspects: list) }
             case .importNotes(let notes): InfoSheet(title: "Открыто из файла Sotis") { ImportNotes(notes: notes) }
             case .profileCharts(let request): ProfileCharts(model: model, request: request)
-            case .takenProfiles(let taken): InfoSheet(title: "Профили Sotis") { TakenProfiles(taken: taken) }
+            case .takenProfiles(let taken, let styles):
+                InfoSheet(title: "Профили и стили Sotis") { TakenProfiles(taken: taken, styles: styles) }
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
             }
         }
@@ -80,6 +81,7 @@ struct MainView: View {
             Button("База данных", systemImage: "tablecells") { openWindow(id: "database") }
                 .help("База данных, ⌘B")
             ProfileButton(model: model)
+            StyleMenu(model: model)
         }
         ToolbarItemGroup {
             TimeShiftControl(model: model).disabled(model.active?.hasClock != true)

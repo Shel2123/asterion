@@ -7,6 +7,7 @@ struct LinkFields: View {
     let tab: OpenChart
     @Binding var link: ChartLink
     let form: RecordForm
+    @Binding var edit: SettingsEdit?
     @State private var isPicking = false
     @State private var isChoosingEclipse = false
 
@@ -14,7 +15,7 @@ struct LinkFields: View {
         Form {
             Section {
                 Picker("Тип карты", selection: Binding(get: { KindChoice.line(of: link.kind) }, set: change)) {
-                    ForEach(KindChoice.groups(bases: possible.count), id: \.self) { group in
+                    ForEach(KindChoice.groups(bases: possible.count, in: model.style, with: link.kind), id: \.self) { group in
                         Section(group.title) {
                             ForEach(group.choices, id: \.kind) { Text($0.title) }
                         }
@@ -49,7 +50,12 @@ struct LinkFields: View {
                 .popover(isPresented: $isPicking) {
                     RecordPicker(records: model.everything) { client in
                         guard let draft = ClientDraft(client) else { return }
-                        form.fill(draft)
+                        model.perform {
+                            let new = try model.edit(new: draft, kind: .natal)
+                            edit = new
+                            form.fill(new.shown.draft)
+                            link.crossOrbs = new.shown.crossOrbs
+                        }
                         link.clientID = client.id
                     }
                 }
@@ -222,6 +228,10 @@ struct LinkFields: View {
         // The orbs inside a natal chart are the user's own.
         let own = kind == .natal ? (try? model.engine.defaultSettings())?.orbs : nil
         form.settings.orbs = own ?? model.engine.innerOrbs(kind: kind)
+        if let shown = edit?.shown, shown.kind == kind {
+            // Back to what it was.
+            (link.crossOrbs, form.settings.orbs) = (shown.crossOrbs, shown.draft.settings.orbs)
+        }
         let ids = possible.map(\.id)
         switch kind.leastBases {
         case 0: link.bases = []

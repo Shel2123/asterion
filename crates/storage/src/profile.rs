@@ -514,7 +514,7 @@ struct Written {
 }
 
 /// A kind is written the same way as in a set of charts.
-mod optional_kind {
+pub(crate) mod optional_kind {
     use astro_core::ChartKind;
     use serde::de::Error;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};

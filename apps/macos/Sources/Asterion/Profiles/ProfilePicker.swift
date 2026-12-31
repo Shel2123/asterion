@@ -21,7 +21,7 @@ struct ProfilePicker: View {
                     }
                 }
             }
-            Button("Взять профили из папки Sotis…") {
+            Button("Взять профили и стили из папки Sotis…") {
                 dismiss()
                 model.takeProfiles()
             }

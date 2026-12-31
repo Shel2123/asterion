@@ -45,6 +45,7 @@ pub enum HouseSystem {
     Regiomontanus,
     Campanus,
     Equal,
+    EqualMidheaven,
     WholeSign,
     Alcabitius,
     Topocentric,
@@ -838,6 +839,75 @@ pub struct TakenProfile {
     pub notes: Vec<ProfileNote>,
     pub is_damaged: bool,
     pub is_empty: bool,
+}
+
+#[uniffi::remote(Enum)]
+pub enum SettingField {
+    Center,
+    Positions,
+    Node,
+    HouseSystem,
+    Zodiac,
+    MajorAspects,
+    Orbs,
+    CrossOrbs,
+}
+
+#[uniffi::remote(Record)]
+pub struct StyleKind {
+    pub title: String,
+    pub kind: Option<ChartKind>,
+    pub orbs: Option<OrbScheme>,
+}
+
+#[uniffi::remote(Record)]
+pub struct Style {
+    pub name: String,
+    pub topocentric: bool,
+    pub true_positions: bool,
+    pub node: NodeKind,
+    pub house_system: Option<HouseSystem>,
+    pub zodiac: Zodiac,
+    pub major_aspects_within_signs: bool,
+    pub natal_orbs_in_returns: bool,
+    pub orbs: Vec<OrbScheme>,
+    pub objects: Vec<PairMember>,
+    pub kinds: Vec<StyleKind>,
+    pub profiles: Vec<String>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum StyleNote {
+    UnknownKind { title: String },
+    UnknownObject { code: String },
+    UnknownHouseSystem,
+    NoOrbs { file: String },
+    BadValue { key: String },
+}
+
+#[uniffi::remote(Record)]
+pub struct StyleList {
+    pub styles: Vec<Style>,
+    pub damaged: Vec<String>,
+}
+
+#[uniffi::remote(Record)]
+pub struct TakenStyle {
+    pub name: String,
+    pub notes: Vec<StyleNote>,
+    pub is_damaged: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct StyledChart {
+    pub chart: ChartDraft,
+    pub is_in_style: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct EditedChart {
+    pub chart: ChartDraft,
+    pub own: Vec<SettingField>,
 }
 
 #[uniffi::remote(Record)]

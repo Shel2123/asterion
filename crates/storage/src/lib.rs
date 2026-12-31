@@ -19,6 +19,8 @@ mod sdb;
 mod smh;
 mod sotis;
 mod store;
+mod style;
+mod style_folder;
 mod transfer;
 
 pub use built_in::built_in_profiles;
@@ -36,6 +38,10 @@ pub use profile_folder::{ProfileFolder, ProfileList, ProfileOrigin, SavedProfile
 pub use scr::{ImportedProfile, ProfileNote};
 pub use smh::{ImportedSet, NoteReason, SetNote};
 pub use store::Store;
+pub use style::{
+    EditedChart, ImportedStyle, SettingField, Style, StyleKind, StyleNote, StyledChart,
+};
+pub use style_folder::{StyleFolder, StyleList, TakenStyle};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -71,6 +77,10 @@ pub enum StoreError {
     BadProfile,
     #[error("there are no profiles of Sotis in the folder")]
     NoProfiles,
+    #[error("this is not a style, or the file is damaged")]
+    BadStyle,
+    #[error("there are no styles of Sotis in the folder")]
+    NoStyles,
     #[error("this is not a file of Sotis charts, or it is damaged")]
     NotSmh,
     #[error("no chart of the file can be opened")]

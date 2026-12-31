@@ -605,7 +605,7 @@ impl Panel<'_> {
     }
 }
 
-fn codes(list: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn codes(list: &str) -> impl Iterator<Item = &str> {
     list.split(';').map(str::trim).filter(|c| !c.is_empty())
 }
 
@@ -627,7 +627,8 @@ fn group(digit: char) -> Option<ChartGroup> {
 }
 
 /// Places in the list of Sotis. The rest of it this program does not have yet.
-fn house_system(place: u8) -> Option<HouseSystem> {
+/// The place in the list of house systems of Sotis.
+pub(crate) fn house_system(place: u8) -> Option<HouseSystem> {
     Some(match place {
         0 => HouseSystem::Placidus,
         1 => HouseSystem::Koch,
@@ -638,6 +639,7 @@ fn house_system(place: u8) -> Option<HouseSystem> {
         6 => HouseSystem::Meridian,
         9 => HouseSystem::Porphyry,
         10 => HouseSystem::Alcabitius,
+        11 => HouseSystem::EqualMidheaven,
         13 => HouseSystem::Horizontal,
         15 => HouseSystem::Equal,
         16 => HouseSystem::WholeSign,

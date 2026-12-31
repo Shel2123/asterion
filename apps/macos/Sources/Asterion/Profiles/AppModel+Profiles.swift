@@ -30,9 +30,14 @@ extension AppModel {
 
     func takeProfiles(from folder: URL) {
         perform {
-            let taken = try engine.takeProfiles(folder: folder.path(percentEncoded: false))
+            let path = folder.path(percentEncoded: false)
+            let taken = try engine.takeProfiles(folder: path)
             reloadProfiles()
-            sheet = .takenProfiles(taken)
+            // The folder with the profiles alone has no styles.
+            let hasStyles = FileManager.default.fileExists(atPath: folder.appending(path: "style").path)
+            let styles = hasStyles ? try engine.takeStyles(folder: path) : []
+            if hasStyles { stylesChanged() }
+            sheet = .takenProfiles(taken, styles)
         }
     }
 

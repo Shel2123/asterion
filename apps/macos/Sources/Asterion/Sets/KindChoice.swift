@@ -48,10 +48,15 @@ struct KindChoice: Hashable {
         ]),
     ]
 
-    /// Only the kinds that this many base charts are enough for.
-    static func groups(bases: Int) -> [Group] {
-        groups.compactMap { group in
-            let choices = group.choices.filter { $0.kind.leastBases <= bases }
+    /// Only the kinds that this many base charts are enough for and that the style has. The kind of
+    /// the chart itself is always there.
+    static func groups(bases: Int, in style: Style?, with own: ChartKind) -> [Group] {
+        let lines = style?.kindLines
+        return groups.compactMap { group in
+            let choices = group.choices.filter { choice in
+                guard choice.kind != line(of: own) else { return true }
+                return choice.kind.leastBases <= bases && lines?.contains(choice.kind) ?? true
+            }
             return choices.isEmpty ? nil : Group(title: group.title, choices: choices)
         }
     }

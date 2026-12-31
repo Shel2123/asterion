@@ -15,7 +15,7 @@ extension AppModel {
             return
         }
         do {
-            let charts = try followSources(tab)
+            let charts = try styled(followSources(tab), in: tab)
             let outcomes = try engine.calculateSet(charts: charts)
             var problems: [UInt32: ChartProblem] = [:]
             for (index, outcome) in outcomes.enumerated() {
@@ -70,7 +70,7 @@ extension AppModel {
         if member.kind.isSky {
             member.state = .ready(chart, try engine.signEvents(input: chart.input, settings: chart.settings))
         }
-        member.returns = try engine.returnsOf(charts: drafts(of: tab), id: member.id, count: 2)
+        member.returns = try engine.returnsOf(charts: styled(drafts(of: tab), in: tab), id: member.id, count: 2)
         tab.selected = member
     }
 
@@ -126,7 +126,8 @@ extension AppModel {
     }
 
     func side(_ member: SetMember, _ chart: Chart) -> Side {
-        Side(kind: member.kind, chart: chart, crossOrbs: member.crossOrbs ?? engine.crossOrbs(kind: member.kind))
+        let orbs = member.calculated?.chart.crossOrbs ?? member.crossOrbs ?? engine.crossOrbs(kind: member.kind)
+        return Side(kind: member.kind, chart: chart, crossOrbs: orbs)
     }
 
     func showPair(_ first: UInt32, _ second: UInt32, in tab: OpenChart) {
@@ -151,13 +152,14 @@ extension AppModel {
     }
 
     /// Adds a chart to the tab or changes one of it.
-    func put(_ link: ChartLink, _ draft: ClientDraft, in tab: OpenChart) {
+    func put(_ link: ChartLink, _ draft: ClientDraft, own: [SettingField]? = nil, in tab: OpenChart) {
         let old = link.id.flatMap(tab.member)
         var member = old ?? SetMember(id: tab.newID(), isUnsaved: true)
         member.kind = link.kind
         member.bases = link.bases
         member.converse = link.converse
         member.crossOrbs = link.crossOrbs
+        member.own = own ?? member.own
         let client = link.clientID.flatMap { id in everything.first { $0.id == id } }
         member.client = client
         if let client, draft == ClientDraft(client), link.kind == .natal {
@@ -297,6 +299,7 @@ extension AppModel {
             SetMember(chart, client: open.clients[chart.id].flatMap { try? engine.client(id: $0) })
         }
         let tab = OpenChart(members, profile: usualProfile)
+        for index in members.indices { tab.members[index].own = open.own?[members[index].id] }
         if tab.member(open.selected) != nil { tab.selectedID = open.selected }
         if tab.member(open.pair.first) != nil, tab.member(open.pair.second) != nil { tab.pair = open.pair }
         tab.file = open.file
@@ -306,9 +309,11 @@ extension AppModel {
 
     func openList(_ tab: OpenChart) -> OpenChartList.OpenSet {
         let clients = tab.members.compactMap { m in m.client.map { (m.id, $0.id) } }
+        let own = tab.members.compactMap { m in m.own.map { (m.id, $0) } }
         return OpenChartList.OpenSet(
             charts: ChartSet(charts: drafts(of: tab)), clients: Dictionary(uniqueKeysWithValues: clients),
-            selected: tab.selectedID, pair: tab.pair, file: tab.file, isChanged: tab.isSetChanged)
+            selected: tab.selectedID, pair: tab.pair, file: tab.file, isChanged: tab.isSetChanged,
+            own: Dictionary(uniqueKeysWithValues: own))
     }
 }
 

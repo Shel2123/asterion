@@ -37,6 +37,10 @@ struct SetBar: View {
                             .frame(maxWidth: 170, alignment: .leading)
                             .fixedSize(horizontal: true, vertical: false)
                     }
+                    if member.calculated?.isInStyle == false {
+                        Text("Нет в этом стиле").font(.system(size: 10)).foregroundStyle(.secondary)
+                            .help("В выбранном стиле нет карт такого типа. Орбисы у карты прежние")
+                    }
                     if member.chart == nil {
                         Image(systemName: "exclamationmark.triangle").foregroundStyle(Palette.hard)
                             .accessibilityLabel("Не рассчитана")

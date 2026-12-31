@@ -11,6 +11,8 @@ struct OpenChartList: Codable {
         var set: OpenSet?
         /// Nil for the usual profile, and in lists of older versions.
         var profile: OpenProfile.Saved?
+        /// Settings of the only chart that no style changes.
+        var own: [SettingField]?
     }
 
     /// What a tab knows about its set besides the set itself.
@@ -22,6 +24,8 @@ struct OpenChartList: Codable {
         var pair: OpenChart.Pair
         var file: URL?
         var isChanged: Bool
+        /// The same for the charts of a set. Missing in lists of older versions.
+        var own: [UInt32: [SettingField]]?
     }
 
     var entries: [Entry] = []

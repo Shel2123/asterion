@@ -15,6 +15,7 @@ pub(crate) const APPLICATION_ID: i32 = 0x534F_5449; // "SOTI"
 pub(crate) const SCHEMA_VERSION: i32 = 2;
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_SETTINGS: &str = "default_settings";
+const STYLE: &str = "style";
 
 pub struct Store {
     pub(crate) db: Connection,
@@ -79,6 +80,25 @@ impl Store {
         q::SetSetting::builder()
             .key(DEFAULT_SETTINGS)
             .value(&value)
+            .build()
+            .execute(&self.db)?;
+        Ok(())
+    }
+
+    /// The name of the chosen style. Nothing when there is none.
+    pub fn chosen_style(&self) -> Result<Option<String>, StoreError> {
+        let name = q::GetSetting::builder()
+            .key(STYLE)
+            .build()
+            .query_opt(&self.db)?
+            .map(|r| r.value);
+        Ok(name.filter(|n| !n.is_empty()))
+    }
+
+    pub fn choose_style(&mut self, name: Option<&str>) -> Result<(), StoreError> {
+        q::SetSetting::builder()
+            .key(STYLE)
+            .value(name.unwrap_or_default())
             .build()
             .execute(&self.db)?;
         Ok(())

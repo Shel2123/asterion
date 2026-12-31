@@ -46,7 +46,7 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .importExport) {
             Button("Импорт базы Sotis…", action: importSotis)
                 .keyboardShortcut("i")
-            Button("Взять профили экрана из Sotis…") { model.takeProfiles() }
+            Button("Взять профили и стили из Sotis…") { model.takeProfiles() }
             Button("Экспорт в .sdb…") { model.sheet = .export }
             Button("Проверка времени…") { model.sheet = .review(nil) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -78,6 +78,7 @@ struct AppCommands: Commands {
                 }
             }
             .disabled(model.active == nil)
+            Menu("Стиль") { StyleChoice(model: model) }
             Divider()
         }
         CommandMenu("Инструменты") {

@@ -74,7 +74,7 @@ func roman(_ house: UInt8) -> String {
 
 extension HouseSystem {
     static let all: [HouseSystem] = [
-        .placidus, .koch, .porphyry, .regiomontanus, .campanus, .equal, .wholeSign, .alcabitius,
+        .placidus, .koch, .porphyry, .regiomontanus, .campanus, .equal, .equalMidheaven, .wholeSign, .alcabitius,
         .topocentric, .morinus, .meridian, .horizontal,
     ]
 
@@ -86,6 +86,7 @@ extension HouseSystem {
         case .regiomontanus: "Региомонтан"
         case .campanus: "Кампанус"
         case .equal: "Равнодомная"
+        case .equalMidheaven: "Равнодомная от MC"
         case .wholeSign: "Целознаковая"
         case .alcabitius: "Алькабитиус"
         case .topocentric: "Топоцентрическая"

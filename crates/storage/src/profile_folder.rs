@@ -126,7 +126,7 @@ impl ProfileFolder {
     }
 }
 
-fn name_of(file: &Path) -> String {
+pub(crate) fn name_of(file: &Path) -> String {
     file.file_stem()
         .unwrap_or_default()
         .to_string_lossy()
@@ -134,7 +134,7 @@ fn name_of(file: &Path) -> String {
 }
 
 /// Nothing when there is no folder yet.
-fn files(folder: &Path, extension: &str) -> Result<Vec<PathBuf>, StoreError> {
+pub(crate) fn files(folder: &Path, extension: &str) -> Result<Vec<PathBuf>, StoreError> {
     let entries = match std::fs::read_dir(folder) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         entries => entries?,

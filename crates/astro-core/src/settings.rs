@@ -8,6 +8,8 @@ pub enum HouseSystem {
     Regiomontanus,
     Campanus,
     Equal,
+    /// Equal houses, the tenth one starts at the midheaven.
+    EqualMidheaven,
     WholeSign,
     Alcabitius,
     Topocentric,
@@ -25,6 +27,7 @@ impl HouseSystem {
             Self::Regiomontanus => b'R',
             Self::Campanus => b'C',
             Self::Equal => b'A',
+            Self::EqualMidheaven => b'D',
             Self::WholeSign => b'W',
             Self::Alcabitius => b'B',
             Self::Topocentric => b'T',

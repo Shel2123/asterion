@@ -18,6 +18,11 @@ struct SetMember: Identifiable {
     var converse = false
     /// Nil means the orbs the kind has as installed.
     var crossOrbs: OrbScheme?
+    /// Settings of this very chart, which no style changes. Nil when that was never noted; then all that
+    /// differs from the general settings counts as such.
+    var own: [SettingField]?
+    /// What the chart was calculated from last, when a style or a profile lay over its settings.
+    var calculated: StyledChart?
     /// The record as it was read last. Nil for a chart that is not in the database.
     var client: Client?
     /// Nil only for a record without a usable time.

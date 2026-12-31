@@ -68,7 +68,7 @@ struct KindTests {
     }
 
     @Test func theListFitsTheNumberOfBaseCharts() {
-        let offered = { (bases: Int) in KindChoice.groups(bases: bases).flatMap(\.choices).map(\.kind) }
+        let offered = { (bases: Int) in KindChoice.groups(bases: bases, in: nil, with: .natal).flatMap(\.choices).map(\.kind) }
         #expect(offered(0).allSatisfy { $0.leastBases == 0 } && offered(0).contains(.eclipse))
         #expect(!offered(1).contains(.composite) && offered(1).contains(.transit))
         #expect(offered(2).count == kinds.count)

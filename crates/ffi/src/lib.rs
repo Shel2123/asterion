@@ -7,16 +7,17 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use astro_core::{
     Aspect, Body, Chart, ChartInput, ChartKind, ChartOutcome, Condition, Crosses, Eclipse,
-    Ephemeris, EphemerisError, HoraryAnalysis, LinkError, OrbScheme, Part, ReturnMoment, SetError,
-    Settings, Side, SignEvent,
+    Ephemeris, EphemerisError, HoraryAnalysis, HouseSystem, LinkError, OrbScheme, Part,
+    ReturnMoment, SetError, Settings, Side, SignEvent,
 };
 use geo_time::{
     Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, TimeUnit, Zones,
 };
 use storage::{
-    ChartDraft, ChartFault, ChartGroup, ChartSet, Client, ClientDraft, Collection, ImportReport,
-    ImportedSet, ObjectRules, Place, Profile, ProfileFolder, ProfileList, RecordFilter,
-    SourceVersion, Store, StoreError, TakenProfile, TimeChoice,
+    ChartDraft, ChartFault, ChartGroup, ChartSet, Client, ClientDraft, Collection, EditedChart,
+    ImportReport, ImportedSet, ObjectRules, Place, Profile, ProfileFolder, ProfileList,
+    RecordFilter, SettingField, SourceVersion, Store, StoreError, Style, StyleFolder, StyleList,
+    StyledChart, TakenProfile, TakenStyle, TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -67,6 +68,10 @@ pub enum EngineError {
     BadProfile,
     #[error("there are no profiles of Sotis in the folder")]
     NoProfiles,
+    #[error("this is not a style, or the file is damaged")]
+    BadStyle,
+    #[error("there are no styles of Sotis in the folder")]
+    NoStyles,
     #[error("this is not a file of Sotis charts, or it is damaged")]
     NotSmh,
     #[error("no chart of the file can be opened")]
@@ -139,6 +144,8 @@ impl From<StoreError> for EngineError {
             },
             StoreError::BadProfile => Self::BadProfile,
             StoreError::NoProfiles => Self::NoProfiles,
+            StoreError::BadStyle => Self::BadStyle,
+            StoreError::NoStyles => Self::NoStyles,
             StoreError::NotSmh => Self::NotSmh,
             StoreError::NoCharts => Self::NoCharts,
             StoreError::Links(e) => e.into(),
@@ -179,12 +186,36 @@ pub struct Engine {
     zones: Zones,
     store: Mutex<Store>,
     profiles: ProfileFolder,
+    styles: StyleFolder,
+    /// The chosen style. The store keeps its name between launches.
+    style: Mutex<Option<Style>>,
 }
 
 impl Engine {
     fn store(&self) -> MutexGuard<'_, Store> {
         // Every write is a transaction, so a panic cannot leave the store half-changed.
         self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn style(&self) -> MutexGuard<'_, Option<Style>> {
+        // The value is replaced whole, so a panic cannot leave it half-changed.
+        self.style.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A style whose file is gone is no style.
+    fn read_style(&self) -> Result<()> {
+        let name = self.store().chosen_style()?;
+        let style = match name {
+            Some(name) => self
+                .styles
+                .list()?
+                .styles
+                .into_iter()
+                .find(|s| s.name == name),
+            None => None,
+        };
+        *self.style() = style;
+        Ok(())
     }
 
     /// Nothing for a record whose time is not confirmed.
@@ -213,13 +244,71 @@ impl Engine {
     pub fn new(data_dir: String, database: String) -> Result<Arc<Self>> {
         let data = Path::new(&data_dir);
         let database = Path::new(&database);
-        Ok(Arc::new(Self {
+        let engine = Self {
             ephemeris: Ephemeris::open(&data.join("ephe"))?,
             cities: Cities::open(&data.join("cities.sqlite"))?,
             zones: Zones::default(),
             store: Mutex::new(Store::open(database)?),
             profiles: ProfileFolder::new(database.with_file_name("Profiles")),
-        }))
+            styles: StyleFolder::new(database.with_file_name("Styles")),
+            style: Mutex::new(None),
+        };
+        engine.read_style()?;
+        Ok(Arc::new(engine))
+    }
+
+    // Styles
+
+    pub fn styles(&self) -> Result<StyleList> {
+        Ok(self.styles.list()?)
+    }
+
+    /// Takes the styles from the folder of Sotis, which is only read. A chosen style may change.
+    pub fn take_styles(&self, folder: String) -> Result<Vec<TakenStyle>> {
+        let taken = self.styles.take_from_sotis(Path::new(&folder))?;
+        self.read_style()?;
+        Ok(taken)
+    }
+
+    pub fn chosen_style(&self) -> Option<Style> {
+        self.style().clone()
+    }
+
+    /// Nothing takes the style off, and every chart is again what it was before.
+    pub fn choose_style(&self, name: Option<String>) -> Result<()> {
+        self.store().choose_style(name.as_deref())?;
+        self.read_style()
+    }
+
+    /// The chart as it is calculated: the style and the house system of the profile lie over the
+    /// saved settings, except the user's `own`. Nothing as `own` means that it was never noted.
+    pub fn styled(
+        &self,
+        chart: ChartDraft,
+        own: Option<Vec<SettingField>>,
+        houses_of_profile: Option<HouseSystem>,
+    ) -> Result<StyledChart> {
+        let general = self.default_settings()?;
+        let style = self.style();
+        Ok(StyledChart::new(
+            chart,
+            own,
+            &general,
+            style.as_ref(),
+            houses_of_profile,
+        ))
+    }
+
+    /// What an edit leaves in the chart. The user saw it as `shown` and made `result` of it.
+    pub fn edited(
+        &self,
+        saved: ChartDraft,
+        own: Option<Vec<SettingField>>,
+        shown: ChartDraft,
+        result: ChartDraft,
+    ) -> Result<EditedChart> {
+        let general = self.default_settings()?;
+        Ok(EditedChart::new(&saved, own, &general, &shown, result))
     }
 
     // Screen profiles
@@ -270,8 +359,14 @@ impl Engine {
         group.usual_kind()
     }
 
-    /// The chart without what the profile hides.
-    pub fn with_rules(&self, mut chart: Chart, rules: ObjectRules) -> Chart {
+    /// The chart without what the profile hides. Where the profile does not say which planets it
+    /// shows, the style does.
+    pub fn with_rules(&self, mut chart: Chart, mut rules: ObjectRules) -> Chart {
+        if rules.only.is_empty()
+            && let Some(style) = self.style().as_ref()
+        {
+            rules.only.clone_from(&style.objects);
+        }
         rules.apply(&mut chart);
         chart
     }
@@ -631,9 +726,10 @@ impl Engine {
     }
 
     pub fn restore(&self, file: String, safety_copy: String) -> Result<()> {
-        Ok(self
-            .store()
-            .restore_from(Path::new(&file), Path::new(&safety_copy))?)
+        self.store()
+            .restore_from(Path::new(&file), Path::new(&safety_copy))?;
+        // The copy has a style of its own.
+        self.read_style()
     }
 }
 

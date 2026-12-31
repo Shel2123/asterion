@@ -35,7 +35,7 @@ extension AppModel {
     private func panelChart(_ id: UInt32, _ rules: ObjectRules?, in tab: OpenChart) -> PanelChart? {
         guard let ring = tab.members.firstIndex(where: { $0.id == id }) else { return nil }
         let member = tab.members[ring]
-        let hidesNothing = rules.map(\.isEmpty) ?? true
+        let hidesNothing = style == nil && rules.map(\.isEmpty) ?? true
         let chart = member.chart.map { hidesNothing ? $0 : engine.withRules(chart: $0, rules: rules ?? .none) }
         return PanelChart(member: member, ring: ring, chart: chart, rules: rules)
     }
