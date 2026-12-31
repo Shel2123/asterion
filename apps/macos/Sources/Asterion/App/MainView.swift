@@ -49,6 +49,7 @@ struct MainView: View {
             case .profileCharts(let request): ProfileCharts(model: model, request: request)
             case .takenProfiles(let taken, let styles):
                 InfoSheet(title: "Профили и стили Sotis") { TakenProfiles(taken: taken, styles: styles) }
+            case .design(let design): ProfileDesigner(model: model, design: design)
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
             }
         }

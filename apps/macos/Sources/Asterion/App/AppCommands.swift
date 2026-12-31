@@ -78,6 +78,10 @@ struct AppCommands: Commands {
                 }
             }
             .disabled(model.active == nil)
+            Button("Изменить профиль…") { model.active.map { model.design($0.profile) } }
+                .keyboardShortcut("d")
+                .disabled(model.active == nil)
+            Button("Новый профиль…") { model.designNew() }
             Menu("Стиль") { StyleChoice(model: model) }
             Divider()
         }

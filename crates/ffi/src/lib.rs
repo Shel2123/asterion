@@ -15,9 +15,9 @@ use geo_time::{
 };
 use storage::{
     ChartDraft, ChartFault, ChartGroup, ChartSet, Client, ClientDraft, Collection, EditedChart,
-    ImportReport, ImportedSet, ObjectRules, Place, Profile, ProfileFolder, ProfileList,
-    RecordFilter, SettingField, SourceVersion, Store, StoreError, Style, StyleFolder, StyleList,
-    StyledChart, TakenProfile, TakenStyle, TimeChoice,
+    ImportReport, ImportedSet, ObjectRules, PanelContent, Place, Profile, ProfileEdit,
+    ProfileFolder, ProfileList, RecordFilter, SettingField, SourceVersion, Store, StoreError,
+    Style, StyleFolder, StyleList, StyledChart, TakenProfile, TakenStyle, TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -329,6 +329,16 @@ impl Engine {
 
     pub fn save_profile(&self, profile: Profile) -> Result<()> {
         Ok(self.profiles.save_own(&profile)?)
+    }
+
+    /// The changed profile. The given one stays when the change is impossible.
+    pub fn edited_profile(&self, profile: Profile, edit: ProfileEdit) -> Result<Profile> {
+        Ok(edit.apply(&profile)?)
+    }
+
+    /// The most charts a panel with such content can show.
+    pub fn chart_limit(&self, content: PanelContent) -> u32 {
+        u32::try_from(content.chart_limit()).unwrap_or(u32::MAX)
     }
 
     pub fn delete_profile(&self, name: String) -> Result<()> {

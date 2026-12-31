@@ -808,6 +808,42 @@ pub enum PanelContent {
 }
 
 #[uniffi::remote(Enum)]
+pub enum ProfileEdit {
+    AddSlot {
+        slot: ProfileSlot,
+    },
+    RemoveSlot {
+        slot: u32,
+    },
+    AddPanel {
+        screen: u32,
+        content: PanelContent,
+    },
+    RemovePanel {
+        screen: u32,
+        panel: u32,
+    },
+    PlacePanel {
+        screen: u32,
+        panel: u32,
+        frame: PanelFrame,
+    },
+    FitScreen {
+        screen: u32,
+    },
+    AddScreen {
+        title: String,
+    },
+    RemoveScreen {
+        screen: u32,
+    },
+    SwapScreens {
+        first: u32,
+        second: u32,
+    },
+}
+
+#[uniffi::remote(Enum)]
 pub enum ProfileNote {
     UnknownSetting { section: String, key: String },
     BadValue { section: String, key: String },

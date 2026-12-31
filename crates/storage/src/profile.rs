@@ -259,7 +259,7 @@ pub enum PanelContent {
 
 impl PanelContent {
     /// The most charts the panel can show.
-    fn chart_limit(&self) -> usize {
+    pub fn chart_limit(&self) -> usize {
         match self {
             Self::Label { .. } | Self::Unsupported { .. } => 0,
             Self::Wheel { .. } => 10,
@@ -270,7 +270,7 @@ impl PanelContent {
         }
     }
 
-    fn accepts(&self, group: ChartGroup) -> bool {
+    pub(crate) fn accepts(&self, group: ChartGroup) -> bool {
         !matches!(self, Self::Status { .. }) || group == ChartGroup::Natal
     }
 

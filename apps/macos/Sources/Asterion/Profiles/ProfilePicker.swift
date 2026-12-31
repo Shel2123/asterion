@@ -6,6 +6,7 @@ struct ProfilePicker: View {
     let model: AppModel
     let tab: OpenChart
     @State private var text = ""
+    @State private var deleted: OpenProfile?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -21,6 +22,11 @@ struct ProfilePicker: View {
                     }
                 }
             }
+            HStack {
+                Button("Изменить…") { close { model.design(tab.profile) } }
+                    .help(tab.profile.origin == .own ? "Изменить выбранный профиль" : "Изменить копию выбранного профиля")
+                Button("Новый…") { close(model.designNew) }
+            }
             Button("Взять профили и стили из папки Sotis…") {
                 dismiss()
                 model.takeProfiles()
@@ -28,6 +34,19 @@ struct ProfilePicker: View {
         }
         .padding(10)
         .frame(width: 360, height: 480)
+        .confirmationDialog(
+            "Удалить профиль «\(deleted?.profile.name ?? "")»?", isPresented: $deleted.isPresent, presenting: deleted
+        ) { item in
+            Button("Удалить", role: .destructive) { model.delete(item) }
+            Button("Отмена", role: .cancel) {}
+        } message: { _ in
+            Text("Вернуть его нельзя. Карты останутся.")
+        }
+    }
+
+    private func close(_ action: () -> Void) {
+        dismiss()
+        action()
     }
 
     @ViewBuilder private func section(_ title: String, _ origin: OpenProfile.Origin) -> some View {
@@ -59,6 +78,10 @@ struct ProfilePicker: View {
         }
         .buttonStyle(.plain)
         .help(item.profile.description)
+        .contextMenu {
+            Button("Изменить…") { close { model.design(item) } }
+            if item.origin == .own { Button("Удалить") { deleted = item } }
+        }
     }
 }
 

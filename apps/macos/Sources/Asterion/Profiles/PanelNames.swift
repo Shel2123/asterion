@@ -11,3 +11,48 @@ extension PanelContent {
         ][name] ?? name
     }
 }
+
+extension PanelContent {
+    /// What the user can put on a screen, in the order of the menu.
+    static let choices: [PanelContent] = [
+        .wheel(
+            start: .ascendant, equalHouses: false, shown: [], active: 0, hasSwitches: true, harmonic: nil,
+            hidden: [], withoutAspects: []),
+        .horary, .positions, .aspects(fromCusps: false, toCusps: false, from: [], to: []), .dignities, .antiscia,
+        .starsAndPoints, .higherPlanets, .crosses, .events, .ruler, .title, .image,
+        .label(text: "Надпись", horizontal: .center, vertical: .center, owner: false),
+    ]
+
+    var title: String {
+        switch self {
+        case .wheel: "Круг"
+        case .horary: "Круг хорара"
+        case .positions: "Координаты"
+        case .aspects: "Таблица аспектов"
+        case .dignities: "Достоинства"
+        case .antiscia: "Антисы"
+        case .starsAndPoints: "Звёзды и точки"
+        case .higherPlanets: "Высшие планеты"
+        case .crosses: "Кресты и стихии"
+        case .events: "События"
+        case .ruler: "30 градусов"
+        case .title: "Данные карт"
+        case .image: "Фотография"
+        case .label(let text, _, _, let owner): owner ? "Имя владельца" : "Надпись «\(text)»"
+        case .status: "Статусная таблица"
+        case .unsupported(let name): Self.title(ofSotis: name)
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .wheel, .horary: "circle.hexagongrid"
+        case .aspects, .dignities, .status: "tablecells"
+        case .label, .title: "textformat"
+        case .image: "photo"
+        case .ruler: "ruler"
+        case .unsupported: "hammer"
+        default: "list.bullet.rectangle"
+        }
+    }
+}

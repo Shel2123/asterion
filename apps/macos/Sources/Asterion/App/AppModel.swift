@@ -32,6 +32,7 @@ final class AppModel {
         case importNotes([SetNote])
         case profileCharts(ProfileRequest)
         case takenProfiles([TakenProfile], [TakenStyle])
+        case design(ProfileDesign)
 
         var id: String {
             switch self {
@@ -47,6 +48,7 @@ final class AppModel {
             case .importNotes: "import notes"
             case .profileCharts(let request): "charts \(request.tab.id)"
             case .takenProfiles: "taken profiles"
+            case .design: "design"
             }
         }
     }
