@@ -13,6 +13,8 @@ struct OpenChartList: Codable {
         var profile: OpenProfile.Saved?
         /// Settings of the only chart that no style changes.
         var own: [SettingField]?
+        /// Nil when nothing is hidden.
+        var hiding: Hiding?
     }
 
     /// What a tab knows about its set besides the set itself.

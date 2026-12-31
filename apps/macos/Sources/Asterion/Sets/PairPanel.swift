@@ -35,14 +35,18 @@ struct PairPanel: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            if let first = tab.member(tab.pair.first)?.chart, let second = tab.member(tab.pair.second)?.chart {
+            if let first = chart(tab.pair.first), let second = chart(tab.pair.second) {
                 AspectGrid(
-                    aspects: tab.pairAspects, columns: first.positions.map { .body($0.body) },
+                    aspects: tab.pairAspects.without(tab.hiding.inAspects ?? tab.hiding.objects), columns: first.positions.map { .body($0.body) },
                     rows: toCusps ? AspectGrid.cusps : rows(second))
             } else {
                 Text("Одна из карт не рассчитана").foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func chart(_ id: UInt32) -> Chart? {
+        tab.member(id)?.chart.map { tab.hiding.applied(to: $0, inAspects: true) }
     }
 
     private func rows(_ second: Chart) -> [PairMember] {

@@ -34,7 +34,7 @@ pub enum ThematicTarget {
 impl ThematicTarget {
     pub fn is_valid(self) -> bool {
         match self {
-            Self::Object { body } => !matches!(body, Body::Lilith | Body::Fortune),
+            Self::Object { body } => !matches!(body, Body::Lilith | Body::Fortune | Body::Selena),
             Self::Sign { sign } => sign < 12,
         }
     }
@@ -50,7 +50,7 @@ pub(crate) fn baresma(mut chart: Chart, way: BaresmaWay) -> Chart {
         }
     };
     put(&mut chart, |p| place(p.longitude), |c| c);
-    for p in &mut chart.positions {
+    for p in chart.movers() {
         p.stationary = false;
     }
     chart.houses = Houses {

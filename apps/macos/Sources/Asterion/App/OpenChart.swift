@@ -21,6 +21,7 @@ final class OpenChart: Identifiable {
     var profile: OpenProfile
     /// Places in the slots of the profile for every panel on the screen.
     var panelSlots: [UInt32: [UInt32]] = [:]
+    var hiding = Hiding()
     /// Where the set was saved or opened from.
     var file: URL?
     /// The set differs from its file.

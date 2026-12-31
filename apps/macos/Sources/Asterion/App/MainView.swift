@@ -82,6 +82,7 @@ struct MainView: View {
                 .help("База данных, ⌘B")
             ProfileButton(model: model)
             StyleMenu(model: model)
+            ObjectButton(model: model)
         }
         ToolbarItemGroup {
             TimeShiftControl(model: model).disabled(model.active?.hasClock != true)

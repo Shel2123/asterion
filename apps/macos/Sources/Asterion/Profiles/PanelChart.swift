@@ -18,7 +18,7 @@ extension AppModel {
         guard !open.profile.usesOpenCharts else { return openCharts(for: panel, in: tab) }
         return (tab.panelSlots[panel.id] ?? []).compactMap { slot in
             guard open.slots.indices.contains(Int(slot)) else { return nil }
-            return panelChart(open.slots[Int(slot)], open.profile.slots[Int(slot)].objects, in: tab)
+            return panelChart(open.slots[Int(slot)], open.profile.slots[Int(slot)].objects, for: panel, in: tab)
         }
     }
 
@@ -29,15 +29,18 @@ extension AppModel {
             ids.removeAll { $0 == tab.selectedID }
             ids.insert(tab.selectedID, at: 0)
         }
-        return ids.compactMap { panelChart($0, nil, in: tab) }
+        return ids.compactMap { panelChart($0, nil, for: panel, in: tab) }
     }
 
-    private func panelChart(_ id: UInt32, _ rules: ObjectRules?, in tab: OpenChart) -> PanelChart? {
+    private func panelChart(
+        _ id: UInt32, _ rules: ObjectRules?, for panel: ProfilePanel, in tab: OpenChart
+    ) -> PanelChart? {
         guard let ring = tab.members.firstIndex(where: { $0.id == id }) else { return nil }
         let member = tab.members[ring]
         let hidesNothing = style == nil && rules.map(\.isEmpty) ?? true
         let chart = member.chart.map { hidesNothing ? $0 : engine.withRules(chart: $0, rules: rules ?? .none) }
-        return PanelChart(member: member, ring: ring, chart: chart, rules: rules)
+        let shown = chart.map { tab.hiding.applied(to: $0, inAspects: panel.content.isAspects) }
+        return PanelChart(member: member, ring: ring, chart: shown, rules: rules)
     }
 
     /// Aspects from one chart of a panel to another, or inside one, by the rules of the profile.
@@ -60,6 +63,8 @@ extension ObjectRules {
 }
 
 extension PanelContent {
+    var isAspects: Bool { if case .aspects = self { true } else { false } }
+
     var isWheel: Bool {
         switch self {
         case .wheel, .horary: true

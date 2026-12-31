@@ -33,11 +33,12 @@ struct ReportPages {
         var pages = [AnyView(SetFirstPage(tab: tab, equalHouses: equalHouses))]
         for member in tab.members {
             guard let chart = member.chart else { continue }
-            pages.append(AnyView(TablesPage(title: "\(member.kind.shortTitle): \(member.titleBesideKind)", chart: chart)))
+            pages.append(AnyView(TablesPage(
+                title: "\(member.kind.shortTitle): \(member.titleBesideKind)", chart: tab.hiding.applied(to: chart))))
         }
         guard let first = tab.member(tab.pair.first), let second = tab.member(tab.pair.second) else { return pages }
         let title = "Аспекты: \(first.title) → \(second.title)"
-        return pages + aspectPages(tab.pairAspects, "\(title), планеты", "\(title), куспиды")
+        return pages + aspectPages(tab.pairAspects.without(tab.hiding.inAspects ?? tab.hiding.objects), "\(title), планеты", "\(title), куспиды")
     }
 
     @MainActor
@@ -51,10 +52,11 @@ struct ReportPages {
     @MainActor
     private var chartContents: [AnyView] {
         let clock = EventClock(engine, tab.selected, chart)
-        var pages = [AnyView(FirstPage(engine: engine, tab: tab, chart: chart, equalHouses: equalHouses))]
-        pages.append(AnyView(TablesPage(chart: chart)))
-        pages.append(AnyView(GridsPage(chart: chart)))
-        pages += aspectPages(chart.aspects, "Аспекты между планетами", "Аспекты к куспидам")
+        let (shown, inAspects) = (tab.hiding.applied(to: chart), tab.hiding.applied(to: chart, inAspects: true))
+        var pages = [AnyView(FirstPage(engine: engine, tab: tab, chart: shown, equalHouses: equalHouses))]
+        pages.append(AnyView(TablesPage(chart: shown)))
+        pages.append(AnyView(GridsPage(chart: inAspects)))
+        pages += aspectPages(inAspects.aspects, "Аспекты между планетами", "Аспекты к куспидам")
         for part in events.pages(of: 2 * Self.eventsInColumn) {
             pages.append(AnyView(EventsPage(events: part, clock: clock)))
         }

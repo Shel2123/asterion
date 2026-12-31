@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use astro_core::{
-    Body, Chart, ChartInput, Condition, Dignity, Ephemeris, EphemerisError, EventKind,
+    Aspect, Body, Chart, ChartInput, Condition, Dignity, Ephemeris, EphemerisError, EventKind,
     HoraryAnalysis, HoraryLine, HouseSystem, LilithKind, Motion, NodeKind, OrbRule, PairMember,
     PartKind, Settings, Zodiac, calculate, horary_analysis, parts_from_cusp, separation,
     sign_events, test_aspect,
@@ -829,4 +829,28 @@ fn search_conditions_find_what_they_say() {
     // What the chart does not have is not found, whatever is asked.
     let nothing = PairMember::Cusp(13);
     assert!(!house(nothing, &[1], true).holds(&chart));
+}
+
+#[test]
+fn the_white_moon_is_shown_only_when_asked_for() {
+    let mut chart = photo_chart(&Settings::default());
+    assert!(chart.position(Body::Selena).is_none());
+    let usual = chart.clone();
+    chart.show_extra(|_| false);
+    assert_eq!(chart, usual);
+
+    chart.show_extra(|body| body == Body::Selena);
+    let selena = *chart.position(Body::Selena).unwrap();
+    // 242°13′14″ at J2000 and a circle in 2556.4 days.
+    let days = chart.input.jd_ut + chart.delta_t_seconds / 86400.0 - 2_451_545.0;
+    let expected = (242.220_555_6 + 0.140_821_41 * days).rem_euclid(360.0);
+    assert_near("White Moon", selena.longitude, expected, 0.02);
+    assert!(selena.house > 0);
+    let is_selena = |m: PairMember| m == PairMember::Body(Body::Selena);
+    let (new, old): (Vec<&Aspect>, Vec<&Aspect>) = chart
+        .aspects
+        .iter()
+        .partition(|a| is_selena(a.first) || is_selena(a.second));
+    assert!(!new.is_empty());
+    assert_eq!(old.len(), usual.aspects.len());
 }

@@ -109,7 +109,7 @@ extension SetWheelPainter.Ring {
     @MainActor
     static func all(of tab: OpenChart) -> [Self] {
         tab.members.enumerated().compactMap { index, member in
-            member.chart.map { Self(id: member.id, chart: $0, index: index) }
+            member.chart.map { Self(id: member.id, chart: tab.hiding.applied(to: $0), index: index) }
         }
     }
 }
@@ -120,7 +120,7 @@ struct SetWheelView: View {
 
     var body: some View {
         let rings = SetWheelPainter.Ring.all(of: tab)
-        let (pair, aspects) = (tab.pair, tab.pairAspects)
+        let (pair, aspects) = (tab.pair, tab.pairAspects.without(tab.hiding.objects))
         Canvas { context, size in
             SetWheelPainter(rings: rings, pair: pair, aspects: aspects, size: size, equalHouses: equalHouses)?
                 .draw(in: &context)

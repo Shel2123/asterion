@@ -62,6 +62,8 @@ pub enum Body {
     SouthNode,
     Lilith,
     Fortune,
+    /// The White Moon. It is not among the usual objects.
+    Selena,
 }
 
 impl Body {
@@ -153,6 +155,8 @@ pub struct Chart {
     pub input: ChartInput,
     pub settings: Settings,
     pub positions: Vec<Position>,
+    /// Objects that are shown only when they are asked for. They take part in nothing until then.
+    pub extra: Vec<Position>,
     pub houses: Houses,
     pub is_day: bool,
     pub aspects: Vec<Aspect>,
@@ -168,6 +172,23 @@ impl Chart {
         self.positions.iter().find(|p| p.body == body)
     }
 
+    /// The usual objects and the extra ones.
+    fn movers(&mut self) -> impl Iterator<Item = &mut Position> {
+        self.positions.iter_mut().chain(&mut self.extra)
+    }
+
+    /// Puts the extra objects that are asked for among the usual ones, with their aspects.
+    pub fn show_extra(&mut self, is_asked: impl Fn(Body) -> bool) {
+        let (asked, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.extra)
+            .into_iter()
+            .partition(|p| is_asked(p.body));
+        self.extra = rest;
+        if !asked.is_empty() {
+            self.positions.extend(asked);
+            self.refresh_aspects();
+        }
+    }
+
     /// Counts again everything that follows from the positions and the cusps.
     fn refresh(&mut self) {
         let sun = self.position(Body::Sun).map_or(0.0, |p| p.longitude);
@@ -179,8 +200,9 @@ impl Chart {
             };
             self.is_day = is_day(sign * self.houses.ascendant, sign * sun);
         }
-        for p in &mut self.positions {
-            p.house = self.houses.house_of(p.longitude);
+        let houses = self.houses.clone();
+        for p in self.movers() {
+            p.house = houses.house_of(p.longitude);
         }
         self.dignities = dignity::table(&self.positions, self.is_day);
         self.parts = points::parts(&self.positions, &self.houses, self.is_day);
@@ -249,7 +271,11 @@ pub fn calculate(
         antiscion: 0.0,
         stationary: false,
     });
-    for p in &mut positions {
+    let mut extra = vec![points::selena(
+        input.jd_ut + raw.stamp.delta_t_seconds / 86400.0,
+        raw.stamp.ayanamsa,
+    )];
+    for p in positions.iter_mut().chain(&mut extra) {
         p.house = raw.houses.house_of(p.longitude);
         p.antiscion = norm360(180.0 - p.longitude);
     }
@@ -265,6 +291,7 @@ pub fn calculate(
         houses: raw.houses,
         is_day: day,
         positions,
+        extra,
         delta_t_seconds: raw.stamp.delta_t_seconds,
         ephemeris_version: raw.stamp.version,
     })

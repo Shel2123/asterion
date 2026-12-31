@@ -25,7 +25,7 @@ struct SetFirstPage: View {
             }
             .font(.system(size: 8.5))
             let rings = SetWheelPainter.Ring.all(of: tab)
-            let (pair, aspects) = (tab.pair, tab.pairAspects)
+            let (pair, aspects) = (tab.pair, tab.pairAspects.without(tab.hiding.objects))
             Canvas { context, size in
                 SetWheelPainter(rings: rings, pair: pair, aspects: aspects, size: size, equalHouses: equalHouses)?
                     .draw(in: &context)

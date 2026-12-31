@@ -459,7 +459,7 @@ fn day_of_year(jd: f64) -> f64 {
 }
 
 pub(crate) fn slow_down(chart: &mut Chart, ratio: f64) {
-    for p in &mut chart.positions {
+    for p in chart.movers() {
         p.speed *= ratio;
     }
 }
@@ -524,7 +524,10 @@ fn composite(ephemeris: &Ephemeris, request: &Request, bases: &[Base]) -> Result
     chart.input = request.event;
     for other in &bases[1..] {
         let other = other.chart;
-        for (p, q) in chart.positions.iter_mut().zip(&other.positions) {
+        for (p, q) in chart
+            .movers()
+            .zip(other.positions.iter().chain(&other.extra))
+        {
             debug_assert_eq!(
                 p.body, q.body,
                 "every chart has the same bodies in one order"
@@ -541,7 +544,7 @@ fn composite(ephemeris: &Ephemeris, request: &Request, bases: &[Base]) -> Result
             *a = midpoint(*a, b);
         }
     }
-    for p in &mut chart.positions {
+    for p in chart.movers() {
         p.antiscion = norm360(180.0 - p.longitude);
     }
     order_cusps(&mut chart.houses);

@@ -64,7 +64,8 @@ impl PairMember {
                 Body::Neptune => 8,
                 Body::Pluto => 9,
                 Body::NorthNode | Body::SouthNode => 10,
-                Body::Lilith => 12,
+                // 12 is for asteroids and the planets of the Hamburg school.
+                Body::Lilith | Body::Selena => 11,
                 Body::Fortune => 15,
             },
             Self::Cusp(1 | 4 | 7 | 10) => 13,

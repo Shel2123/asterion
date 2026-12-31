@@ -65,7 +65,8 @@ pub enum OrbRule {
     Smaller,
 }
 
-/// 0–9 Sun to Pluto, 10–12 and 15 other objects, 13 angular cusps, 14 other cusps.
+/// 0–9 Sun to Pluto, 10 nodes, 11 Lilith and Selena, 12 asteroids, 13 angular cusps, 14 other
+/// cusps, 15 other points.
 pub const ORB_SLOTS: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

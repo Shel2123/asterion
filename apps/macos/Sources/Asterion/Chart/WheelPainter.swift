@@ -188,8 +188,8 @@ struct WheelPainter {
 }
 
 extension Body {
-    /// Not a planet: nodes, Lilith and the wheel of Fortune.
-    var isPoint: Bool { [.northNode, .southNode, .lilith, .fortune].contains(self) }
+    /// Not a planet: nodes, both Moons and the wheel of Fortune.
+    var isPoint: Bool { [.northNode, .southNode, .lilith, .selena, .fortune].contains(self) }
 }
 
 extension Position {

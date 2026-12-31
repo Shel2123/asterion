@@ -481,6 +481,7 @@ impl ObjectRules {
     /// The chart without what the profile hides. Lists name objects of Sotis; one that is empty
     /// changes nothing.
     pub fn apply(&self, chart: &mut Chart) {
+        chart.show_extra(|body| self.only.contains(&PairMember::Body(body)));
         let is_shown = |object: PairMember| {
             let listed = self.only.is_empty()
                 || self.only.contains(&object)
@@ -549,6 +550,7 @@ pub(crate) fn object(code: &str) -> Option<PairMember> {
         "RAH" => Body::NorthNode,
         "KET" => Body::SouthNode,
         "LIL" => Body::Lilith,
+        "SEL" => Body::Selena,
         "FORTUNE" => Body::Fortune,
         "ASC" => return Some(PairMember::Cusp(1)),
         "MC" => return Some(PairMember::Cusp(10)),

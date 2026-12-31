@@ -6,6 +6,7 @@ typealias ChartSettings = EngineBindings.Settings
 typealias Planet = EngineBindings.Body
 
 extension Body {
+    /// The usual objects. Selena comes only with a profile that names it.
     static let all: [Body] = [
         .sun, .moon, .mercury, .venus, .mars, .jupiter, .saturn, .uranus, .neptune, .pluto,
         .northNode, .southNode, .lilith, .fortune,
@@ -27,6 +28,7 @@ extension Body {
         case .southNode: "Южный узел"
         case .lilith: "Лилит"
         case .fortune: "Колесо Фортуны"
+        case .selena: "Селена"
         }
     }
 
@@ -46,6 +48,7 @@ extension Body {
         case .southNode: "☋"
         case .lilith: "⚸"
         case .fortune: "⊗"
+        case .selena: "⚪︎"
         }
     }
 

@@ -82,6 +82,7 @@ final class AppModel {
     /// The chosen style of a school. It lies over the settings of every open chart.
     var style: Style?
     var styles: [Style] = []
+    var planetSets: [PlanetSet] = []
     var damagedStyles: [String] = []
     /// Files of profiles that cannot be read.
     var damagedProfiles: [String] = []
@@ -95,6 +96,8 @@ final class AppModel {
 
     /// Photographs of clients. Nil in tests.
     var photos: URL? { tabsFile?.deletingLastPathComponent().appending(path: "Фотографии") }
+
+    var planetSetsFile: URL? { tabsFile?.deletingLastPathComponent().appending(path: "Наборы планет.json") }
 
     let criteria: SearchModel
     @ObservationIgnored let pasteboard: NSPasteboard
@@ -110,6 +113,7 @@ final class AppModel {
         let list = tabsFile.map(OpenChartList.read)
         reloadProfiles()
         reloadStyles()
+        reloadPlanetSets()
         try reload()
         if let list { openTabs(list) }
     }
@@ -358,6 +362,7 @@ final class AppModel {
             guard let tab = restore(entry) else { continue }
             if entry.set == nil { tab.selected.own = entry.own }
             if let profile = entry.profile { restore(profile, in: tab) }
+            tab.hiding = entry.hiding ?? Hiding()
             tabs.append(tab)
         }
         tabs.forEach(calculate)
@@ -373,12 +378,17 @@ final class AppModel {
 
     func keepTabs() {
         guard let tabsFile else { return }
-        let entries = tabs.map {
-            $0.keepsFile
-                ? OpenChartList.Entry(set: openList($0), profile: $0.profile.saved)
-                : OpenChartList.Entry(
-                    clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil, profile: $0.profile.saved,
-                    own: $0.selected.own)
+        let entries = tabs.map { tab in
+            var entry = OpenChartList.Entry(profile: tab.profile.saved)
+            entry.hiding = tab.hiding == Hiding() ? nil : tab.hiding
+            if tab.keepsFile {
+                entry.set = openList(tab)
+            } else {
+                entry.clientID = tab.client?.id
+                entry.draft = tab.isUnsaved ? tab.draft : nil
+                entry.own = tab.selected.own
+            }
+            return entry
         }
         let list = OpenChartList(
             entries: entries, active: tabs.firstIndex { $0.id == activeID } ?? 0)

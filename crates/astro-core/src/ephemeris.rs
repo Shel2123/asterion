@@ -80,7 +80,7 @@ impl Session {
             Body::Pluto => swe::SE_PLUTO,
             Body::NorthNode | Body::SouthNode => self.node,
             Body::Lilith => self.lilith,
-            Body::Fortune => return Err(EphemerisError::BadInput),
+            Body::Fortune | Body::Selena => return Err(EphemerisError::BadInput),
         };
         let p = Ephemeris::body(jd_ut, body, id, self.flags)?;
         let opposite = if body == Body::SouthNode { 180.0 } else { 0.0 };

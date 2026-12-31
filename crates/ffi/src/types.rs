@@ -35,6 +35,7 @@ pub enum Body {
     SouthNode,
     Lilith,
     Fortune,
+    Selena,
 }
 
 #[uniffi::remote(Enum)]
@@ -200,6 +201,7 @@ pub struct Chart {
     pub input: ChartInput,
     pub settings: Settings,
     pub positions: Vec<Position>,
+    pub extra: Vec<Position>,
     pub houses: Houses,
     pub is_day: bool,
     pub aspects: Vec<Aspect>,

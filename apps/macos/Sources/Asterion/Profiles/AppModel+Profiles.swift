@@ -87,6 +87,8 @@ extension AppModel {
         }
         tab.members = members
         tab.profile = next
+        // The panels are other ones now.
+        tab.hiding.rings = [:]
         if tab.member(tab.selectedID) == nil { tab.selectedID = chosen.first ?? members[0].id }
         if tab.member(tab.pair.first) == nil || tab.member(tab.pair.second) == nil {
             tab.pair = usualPair(tab, for: tab.selectedID)

@@ -7,16 +7,20 @@ struct ProfileWheel: View {
     let tab: OpenChart
     let content: PanelContent
     let charts: [PanelChart]
-    @State private var hidden: Set<UInt32>
+    /// The screen and the panel, under which the tab keeps what is hidden.
+    let place: String
     @AppStorage(WheelView.equalHousesKey) private var equalHouses = true
 
-    init(model: AppModel, tab: OpenChart, content: PanelContent, charts: [PanelChart]) {
-        (self.model, self.tab, self.content, self.charts) = (model, tab, content, charts)
-        var hidden = Set<UInt32>()
-        if case .wheel(_, _, let shown, _, _, _, _, _) = content {
-            hidden = Set(zip(charts, shown).filter { !$0.1 }.map(\.0.id))
-        }
-        _hidden = State(initialValue: hidden)
+    private var hidden: Set<UInt32> {
+        if let chosen = tab.hiding.rings[place] { return chosen }
+        guard case .wheel(_, _, let shown, _, _, _, _, _) = content else { return [] }
+        return Set(zip(charts, shown).filter { !$0.1 }.map(\.0.id))
+    }
+
+    private func toggle(_ id: UInt32) {
+        var hiding = tab.hiding
+        hiding.rings[place] = hidden.symmetricDifference([id])
+        model.hide(hiding, in: tab)
     }
 
     var body: some View {
@@ -41,9 +45,7 @@ struct ProfileWheel: View {
         HStack(spacing: 6) {
             ForEach(charts) { item in
                 let isShown = !hidden.contains(item.id)
-                Button {
-                    if isShown { hidden.insert(item.id) } else { hidden.remove(item.id) }
-                } label: {
+                Button { toggle(item.id) } label: {
                     HStack(spacing: 5) {
                         Circle().fill(Palette.chart(item.ring)).frame(width: 8, height: 8)
                         Text(item.member.kind.shortTitle).lineLimit(1)

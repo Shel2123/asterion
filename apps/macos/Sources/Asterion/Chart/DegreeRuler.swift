@@ -5,6 +5,8 @@ import SwiftUI
 struct DegreeRuler: View {
     let chart: Chart
 
+    private static let higher: [Planet] = [.uranus, .neptune, .pluto]
+
     var body: some View {
         Canvas { context, size in
             let inset = 16.0
@@ -25,7 +27,7 @@ struct DegreeRuler: View {
                     at: CGPoint(x: x(Double(degree)), y: axis + 13))
             }
 
-            func row(_ positions: ArraySlice<Position>, planetY: Double, signY: Double) {
+            func row(_ positions: [Position], planetY: Double, signY: Double) {
                 let places = positions.map { $0.longitude.truncatingRemainder(dividingBy: 30) / 30 * width }
                 let shown = WheelLayout.spread(places, gap: 22, length: width)
                 for (p, place) in zip(positions, shown) {
@@ -39,8 +41,8 @@ struct DegreeRuler: View {
                         at: CGPoint(x: inset + place, y: signY))
                 }
             }
-            row(chart.positions.prefix(7), planetY: 12, signY: 34)
-            row(chart.positions[7..<10], planetY: axis + 29, signY: -100)
+            row(chart.positions.filter { !$0.body.isPoint && !Self.higher.contains($0.body) }, planetY: 12, signY: 34)
+            row(chart.positions.filter { Self.higher.contains($0.body) }, planetY: axis + 29, signY: -100)
         }
         .accessibilityLabel("Планеты по градусам знака")
         .accessibilityHint("Те же данные есть в таблице координат")

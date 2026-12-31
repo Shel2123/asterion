@@ -28,7 +28,7 @@ struct PanelView: View {
         case .status: PanelNote(text: "Статусная таблица пока не поддерживается", symbol: "hammer")
         default:
             let charts = model.charts(of: panel, in: tab)
-            if charts.isEmpty { missing } else { ChartPanel(model: model, tab: tab, content: panel.content, charts: charts) }
+            if charts.isEmpty { missing } else { ChartPanel(model: model, tab: tab, panel: panel, charts: charts) }
         }
     }
 
@@ -47,9 +47,10 @@ struct PanelView: View {
 private struct ChartPanel: View {
     let model: AppModel
     let tab: OpenChart
-    let content: PanelContent
+    let panel: ProfilePanel
     let charts: [PanelChart]
 
+    private var content: PanelContent { panel.content }
     private var isOpenScreen: Bool { tab.profile.profile.usesOpenCharts }
 
     var body: some View {
@@ -61,7 +62,10 @@ private struct ChartPanel: View {
                 ChartTitles(charts: charts)
             }
         case .image: PhotoPanel(model: model, member: charts[0].member)
-        case .wheel: ProfileWheel(model: model, tab: tab, content: content, charts: charts)
+        case .wheel: 
+            ProfileWheel(
+                model: model, tab: tab, content: content, charts: charts,
+                place: "\(tab.profile.screen)/\(panel.id)")
         default:
             if let chart = charts[0].chart { table(chart) } else { PanelNote(failureOf: charts[0].member) }
         }

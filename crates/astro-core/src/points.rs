@@ -41,6 +41,28 @@ pub fn parts_from_cusp(chart: &Chart, first_cusp: u8) -> Vec<Part> {
     parts(&chart.positions, &houses, chart.is_day)
 }
 
+const J2000: f64 = 2_451_545.0;
+
+/// The place of the White Moon at J2000 and its period in days, as in Sotis.
+const SELENA_AT_J2000: f64 = 242.0 + 13.0 / 60.0 + 14.0 / 3600.0;
+const SELENA_PERIOD: f64 = 2556.409663;
+
+/// The mean White Moon. It goes evenly along the ecliptic.
+pub(crate) fn selena(jd_tt: f64, ayanamsa: f64) -> Position {
+    let speed = 360.0 / SELENA_PERIOD;
+    // Sotis takes the place for the minute before the epoch.
+    let days = jd_tt - J2000 - 1.0 / 1440.0;
+    Position {
+        body: Body::Selena,
+        longitude: norm360(SELENA_AT_J2000 + speed * days - ayanamsa),
+        latitude: 0.0,
+        speed,
+        house: 0,
+        antiscion: 0.0,
+        stationary: false,
+    }
+}
+
 pub(crate) fn parts(positions: &[Position], houses: &Houses, day: bool) -> Vec<Part> {
     if !houses.exist {
         return Vec::new();
@@ -84,7 +106,7 @@ const STARS: [(&str, f64); 7] = [
 const STAR_DEGREES_PER_DAY: f64 = 3.802_651_744_209_432e-5;
 
 pub(crate) fn stars(jd_ut: f64, ayanamsa: f64) -> Vec<FixedStar> {
-    let shift = (jd_ut - 2_451_545.0) * STAR_DEGREES_PER_DAY - ayanamsa;
+    let shift = (jd_ut - J2000) * STAR_DEGREES_PER_DAY - ayanamsa;
     STARS
         .map(|(name, j2000)| FixedStar {
             name: name.into(),

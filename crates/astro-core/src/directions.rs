@@ -34,7 +34,7 @@ pub(crate) fn moved(
 ) -> Result<Chart, KindError> {
     let mut chart = base.chart.clone();
     put(&mut chart, planet, cusp);
-    for p in &mut chart.positions {
+    for p in chart.movers() {
         p.stationary = false;
         p.speed = speed.unwrap_or(p.speed);
     }
@@ -45,7 +45,7 @@ pub(crate) fn moved(
 
 /// Gives every planet and cusp a new longitude. What follows from them is not counted again.
 pub(crate) fn put(chart: &mut Chart, planet: impl Fn(&Position) -> f64, cusp: impl Fn(f64) -> f64) {
-    for p in &mut chart.positions {
+    for p in chart.movers() {
         let new = norm360(planet(p));
         // The reflection goes the other way by the same arc.
         p.antiscion = norm360(p.antiscion + p.longitude - new);
