@@ -37,8 +37,9 @@ extension AppModel {
     ) -> PanelChart? {
         guard let ring = tab.members.firstIndex(where: { $0.id == id }) else { return nil }
         let member = tab.members[ring]
-        let hidesNothing = style == nil && rules.map(\.isEmpty) ?? true
-        let chart = member.chart.map { hidesNothing ? $0 : engine.withRules(chart: $0, rules: rules ?? .none) }
+        let named = panel.content.named
+        let hidesNothing = style == nil && named.isEmpty && rules.map(\.isEmpty) ?? true
+        let chart = member.chart.map { hidesNothing ? $0 : engine.withRules(chart: $0, rules: rules ?? .none, named: named) }
         let shown = chart.map { tab.hiding.applied(to: $0, inAspects: panel.content.isAspects) }
         return PanelChart(member: member, ring: ring, chart: shown, rules: rules)
     }
@@ -63,6 +64,9 @@ extension ObjectRules {
 }
 
 extension PanelContent {
+    /// Objects the panel asks for by itself.
+    var named: [PairMember] { if case .aspects(_, _, let from, let to) = self { from + to } else { [] } }
+
     var isAspects: Bool { if case .aspects = self { true } else { false } }
 
     var isWheel: Bool {

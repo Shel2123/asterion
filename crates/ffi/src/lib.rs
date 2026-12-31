@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use astro_core::{
     Aspect, Body, Chart, ChartInput, ChartKind, ChartOutcome, Condition, Crosses, Eclipse,
-    Ephemeris, EphemerisError, HoraryAnalysis, HouseSystem, LinkError, OrbScheme, Part,
+    Ephemeris, EphemerisError, HoraryAnalysis, HouseSystem, LinkError, OrbScheme, PairMember, Part,
     ReturnMoment, SetError, Settings, Side, SignEvent,
 };
 use geo_time::{
@@ -371,13 +371,18 @@ impl Engine {
 
     /// The chart without what the profile hides. Where the profile does not say which planets it
     /// shows, the style does.
-    pub fn with_rules(&self, mut chart: Chart, mut rules: ObjectRules) -> Chart {
+    pub fn with_rules(
+        &self,
+        mut chart: Chart,
+        mut rules: ObjectRules,
+        named: Vec<PairMember>,
+    ) -> Chart {
         if rules.only.is_empty()
             && let Some(style) = self.style().as_ref()
         {
             rules.only.clone_from(&style.objects);
         }
-        rules.apply(&mut chart);
+        rules.apply(&mut chart, &named);
         chart
     }
 

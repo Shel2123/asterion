@@ -81,4 +81,19 @@ struct HidingTests {
         next.deletePlanetSet("Развод")
         #expect(try model().planetSets.isEmpty)
     }
+
+    @Test func theWhiteMoonIsShownWhenATableNamesIt() throws {
+        let model = try model()
+        model.openNow()
+        let tab = try #require(model.active)
+        let table = { (rows: [PairMember]) in
+            ProfilePanel(
+                id: 99, content: .aspects(fromCusps: false, toCusps: false, from: [], to: rows), charts: .all,
+                frame: PanelFrame(side: .whole, x: 0, y: 0, width: 1, height: 1), leadsTo: nil)
+        }
+        let chart = { (rows: [PairMember]) in model.charts(of: table(rows), in: tab).first?.chart }
+        let usual = try #require(chart([.body(.lilith)]))
+        #expect(!has(usual, .selena))
+        #expect(has(try #require(chart([.body(.selena)])), .selena))
+    }
 }

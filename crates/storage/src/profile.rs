@@ -480,8 +480,13 @@ fn made_chart(
 impl ObjectRules {
     /// The chart without what the profile hides. Lists name objects of Sotis; one that is empty
     /// changes nothing.
-    pub fn apply(&self, chart: &mut Chart) {
-        chart.show_extra(|body| self.only.contains(&PairMember::Body(body)));
+    /// `named` are the objects that a panel asks for itself; they matter only for those that
+    /// charts do not usually show.
+    pub fn apply(&self, chart: &mut Chart, named: &[PairMember]) {
+        chart.show_extra(|body| {
+            let object = PairMember::Body(body);
+            self.only.contains(&object) || named.contains(&object)
+        });
         let is_shown = |object: PairMember| {
             let listed = self.only.is_empty()
                 || self.only.contains(&object)
