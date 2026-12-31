@@ -35,7 +35,11 @@ struct AsterionApp: App {
         .defaultSize(width: 860, height: 640)
 
         SwiftUI.Settings {
-            if case .success(let model) = state.result { PreferencesView(engine: model.engine) }
+            if case .success(let model) = state.result { TabView {
+                    PreferencesView(engine: model.engine).tabItem { Label("Расчёт", systemImage: "function") }
+                    HintPreferences().tabItem { Label("Мышь", systemImage: "cursorarrow.rays") }
+                }
+            }
         }
     }
 }

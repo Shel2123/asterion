@@ -10,11 +10,20 @@ struct WheelView: View {
     @AppStorage(equalHousesKey) private var equalHouses = true
 
     var body: some View {
-        Canvas { context, size in
-            WheelPainter(chart: chart, size: size, equalHouses: equalHouses).draw(in: &context)
-        }
-        .aspectRatio(1, contentMode: .fit)
+        LiveWheel(of: chart, aspects: chart.aspects, equalHouses: equalHouses)
         .accessibilityLabel("Круг натальной карты")
         .accessibilityHint("Те же данные есть в таблицах рядом")
+    }
+}
+
+extension LiveWheel {
+    /// A wheel with one chart.
+    init(of chart: Chart, aspects: [Aspect], equalHouses: Bool, start: Double? = nil) {
+        let ring = WheelPainter.onlyRing
+        self.init(aspects: aspects, pair: OpenChart.Pair(first: ring, second: ring)) { size, aspects in
+            var chart = chart
+            chart.aspects = aspects
+            return WheelPainter(chart: chart, size: size, equalHouses: equalHouses, start: start)
+        }
     }
 }

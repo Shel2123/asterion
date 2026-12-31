@@ -65,7 +65,7 @@ struct ProfileDesigner: View {
                     .disabled(design.profile.screens.count == 1)
                 Button("Добавить экран", systemImage: "plus") { model.perform { try design.addScreen() } }
             }
-            .labelStyle(.iconOnly)
+            .labelStyle(FixedIconStyle())
         }
         .padding(10)
     }
@@ -115,4 +115,9 @@ struct ProfileDesigner: View {
     private func text(_ field: WritableKeyPath<Profile, String>) -> Binding<String> {
         Binding(get: { design.profile[keyPath: field] }) { new in design.change { $0[keyPath: field] = new } }
     }
+}
+
+/// Buttons in a row are of one height whatever their symbols are.
+private struct FixedIconStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.icon.frame(width: 14, height: 14) }
 }

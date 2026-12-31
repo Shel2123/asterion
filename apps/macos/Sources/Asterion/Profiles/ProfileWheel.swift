@@ -100,25 +100,20 @@ private struct WheelPicture: View {
     let equalHouses: Bool
 
     var body: some View {
-        Canvas { context, size in
+        Group {
             if rings.count == 1 {
-                WheelPainter(chart: only, size: size, equalHouses: equalHouses, start: left).draw(in: &context)
+                LiveWheel(of: rings[0].chart, aspects: aspects, equalHouses: equalHouses, start: left)
             } else {
-                SetWheelPainter(
-                    rings: rings, pair: pair, aspects: aspects, size: size, equalHouses: equalHouses,
-                    active: active, start: left)?.draw(in: &context)
+                LiveWheel(aspects: aspects, pair: pair) { size, aspects in
+                    SetWheelPainter(
+                        rings: rings, pair: pair, aspects: aspects, size: size, equalHouses: equalHouses,
+                        active: active, start: left)
+                }
             }
         }
-        .aspectRatio(1, contentMode: .fit)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityLabel("Круг, карт: \(rings.count)")
         .accessibilityHint("Те же данные есть в таблицах")
-    }
-
-    private var only: Chart {
-        var chart = rings[0].chart
-        chart.aspects = aspects
-        return chart
     }
 
     /// The longitude on the left of the wheel.

@@ -53,6 +53,14 @@ struct ScreenshotTests {
                 ConditionEditor(draft: ConditionDraft(kind)) { _ in }, CGSize(width: 420, height: 380),
                 "condition-\(kind)", in: folder)
         }
+        try await shoot(ObjectChoice(model: model, tab: tab), CGSize(width: 300, height: 560), "objects", in: folder)
+        let design = ProfileDesign(model.profiles[1], name: "Мой профиль", engine: model.engine)
+        try await shoot(
+            ProfileDesigner(model: model, design: design), CGSize(width: 1120, height: 680), "designer", in: folder)
+        design.change { $0.usesOpenCharts = false }
+        design.panelID = 2
+        try await shoot(
+            ProfileDesigner(model: model, design: design), CGSize(width: 1120, height: 680), "designer-panel", in: folder)
         try await shoot(ExportView(model: model), CGSize(width: 440, height: 460), "export", in: folder)
         for (index, tab) in model.tabs.enumerated() {
             guard case .ready(let chart, let events) = tab.state else { continue }

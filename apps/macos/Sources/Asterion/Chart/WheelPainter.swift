@@ -3,7 +3,10 @@ import SwiftUI
 
 /// Follows the Sotis wheel: a coloured ring of signs, planets at the circle of aspects, houses
 /// with their degrees outside.
-struct WheelPainter {
+struct WheelPainter: WheelDrawing {
+    /// The only chart of a wheel has no number among others.
+    static let onlyRing: UInt32 = 0
+
     let chart: Chart
     let center: CGPoint
     let radius: Double
@@ -121,19 +124,15 @@ struct WheelPainter {
     ) {
         context.stroke(circle(aspectCircle), with: .color(Palette.faint))
         let unit = max(radius / 330, 0.6)
-        var marks: [(AspectStyle, CGPoint)] = []
-        for aspect in aspects where hasLine(aspect) {
-            guard case .body(let a) = aspect.first, case .body(let b) = aspect.second,
-                let from = longitude(a, in: first), let to = longitude(b, in: second), aspect.angle > 0
-            else { continue }
-            let style = AspectStyle(angle: aspect.angle)
-            let (start, end) = (at(from, aspectCircle), at(to, aspectCircle))
+        let lines = lines(aspects, from: first, to: second, at: aspectCircle)
+        for line in lines {
+            let style = AspectStyle(angle: line.aspect.angle)
             context.stroke(
-                Path { $0.move(to: start); $0.addLine(to: end) }, with: .color(style.color.opacity(0.85)),
-                style: StrokeStyle(lineWidth: (aspect.exact ? 1.7 : 1) * unit, dash: style.dash.map { $0 * unit }))
-            marks.append((style, free(from: start, to: end, among: marks.map(\.1))))
+                Path { $0.move(to: line.start); $0.addLine(to: line.end) }, with: .color(style.color.opacity(0.85)),
+                style: StrokeStyle(lineWidth: (line.aspect.exact ? 1.7 : 1) * unit, dash: style.dash.map { $0 * unit }))
         }
-        for (style, point) in marks {
+        for line in lines {
+            let (style, point) = (AspectStyle(angle: line.aspect.angle), line.mark)
             let r = radius * 0.026
             context.fill(
                 Path(ellipseIn: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r)),
@@ -141,6 +140,73 @@ struct WheelPainter {
             context.draw(
                 Text(style.symbol).font(style.font(size: radius * 0.062)).foregroundStyle(style.color), at: point)
         }
+    }
+
+    struct AspectLine {
+        let aspect: Aspect
+        let start, end: CGPoint
+        /// Where the sign of the aspect stands.
+        let mark: CGPoint
+    }
+
+    private func lines(
+        _ aspects: [Aspect], from first: Chart, to second: Chart, at aspectCircle: Double
+    ) -> [AspectLine] {
+        var lines: [AspectLine] = []
+        for aspect in aspects where hasLine(aspect) {
+            guard case .body(let a) = aspect.first, case .body(let b) = aspect.second,
+                let from = longitude(a, in: first), let to = longitude(b, in: second), aspect.angle > 0
+            else { continue }
+            let (start, end) = (at(from, aspectCircle), at(to, aspectCircle))
+            let mark = free(from: start, to: end, among: lines.map(\.mark))
+            lines.append(AspectLine(aspect: aspect, start: start, end: end, mark: mark))
+        }
+        return lines
+    }
+
+    // MARK: What lies under the mouse
+
+    var targets: [WheelTarget] {
+        let bodies = zip(chart.positions, bodyPlaces).map { position, place in
+            WheelTarget(
+                thing: .body(position, ring: Self.onlyRing),
+                area: .spot(at(turn: place, glyphAt), reach: radius * 0.055))
+        }
+        return bodies + cuspTargets + aspectTargets(chart.aspects, from: chart, to: chart, at: aspectCircle) + signTargets
+    }
+
+    var cuspTargets: [WheelTarget] {
+        guard chart.houses.exist else { return [] }
+        return chart.houses.cusps.enumerated().map { index, cusp in
+            WheelTarget(
+                thing: .cusp(UInt8(index + 1), longitude: cusp), area: .spot(at(cusp, label), reach: radius * 0.055))
+        }
+    }
+
+    var signTargets: [WheelTarget] {
+        (0..<12).map { sign in
+            let from = layout.turn(Double(sign) * 30)
+            let to = layout.turn(Double(sign + 1) * 30)
+            return WheelTarget(
+                thing: .sign(sign),
+                area: .sector(
+                    center: center, radii: radius * Self.ringInner...radius * ringOuter, turn: from,
+                    width: to < from ? to + 360 - from : to - from))
+        }
+    }
+
+    /// The signs of the aspects first: they lie over the lines.
+    func aspectTargets(
+        _ aspects: [Aspect], from first: Chart, to second: Chart, at aspectCircle: Double
+    ) -> [WheelTarget] {
+        let lines = lines(aspects, from: first, to: second, at: aspectCircle)
+        return lines.map { WheelTarget(thing: .aspect($0.aspect), area: .spot($0.mark, reach: radius * 0.03)) }
+            + lines.map { WheelTarget(thing: .aspect($0.aspect), area: .line($0.start, $0.end)) }
+    }
+
+    /// Degrees of the wheel where the signs of the planets stand.
+    private var bodyPlaces: [Double] {
+        WheelLayout.spread(chart.positions.map { layout.turn($0.longitude) }, gap: 11.5)
     }
 
     /// A place for the sign of the aspect near the middle of its line, clear of the other signs.
@@ -151,8 +217,7 @@ struct WheelPainter {
     }
 
     private func drawBodies(_ context: inout GraphicsContext) {
-        let places = WheelLayout.spread(chart.positions.map { layout.turn($0.longitude) }, gap: 11.5)
-        for (position, place) in zip(chart.positions, places) {
+        for (position, place) in zip(chart.positions, bodyPlaces) {
             let dot = at(position.longitude, aspectCircle)
             let r = radius * 0.009
             let spot = at(turn: place, glyphAt)

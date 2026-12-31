@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Several charts on one wheel. One chart gives the ascendant and the houses, every chart has a
 /// ring of its own, and lines join the two charts whose aspects are chosen.
-struct SetWheelPainter {
+struct SetWheelPainter: WheelDrawing {
     struct Ring {
         let id: UInt32
         let chart: Chart
@@ -72,16 +72,37 @@ struct SetWheelPainter {
         frame.drawAspects(&context, aspects, from: first.chart, to: second.chart, at: aspectCircle)
     }
 
+    /// Where the signs of the planets stand between the edges of a ring.
+    private func middle(_ place: Int) -> Double { edge(place) + width * 0.56 }
+
+    private func bodyPlaces(_ place: Int) -> [Double] {
+        // The same room for a sign with its degree on every ring: the smaller the ring, the wider the angle.
+        let gap = 0.108 * width / 0.15 / middle(place) * 180 / .pi
+        return WheelLayout.spread(rings[place].chart.positions.map { frame.layout.turn($0.longitude) }, gap: gap)
+    }
+
+    var targets: [WheelTarget] {
+        let reach = frame.radius * 0.045 * width / 0.15
+        let bodies = rings.indices.flatMap { place in
+            zip(rings[place].chart.positions, bodyPlaces(place)).map { position, turn in
+                WheelTarget(
+                    thing: .body(position, ring: rings[place].id),
+                    area: .spot(frame.at(turn: turn, middle(place)), reach: reach))
+            }
+        }
+        var lines: [WheelTarget] = []
+        if let first = rings.first(where: { $0.id == pair.first }), let second = rings.first(where: { $0.id == pair.second }) {
+            lines = frame.aspectTargets(aspects, from: first.chart, to: second.chart, at: aspectCircle)
+        }
+        return bodies + frame.cuspTargets + lines + frame.signTargets
+    }
+
     private func drawBodies(_ context: inout GraphicsContext, _ place: Int) {
         let ring = rings[place]
         let color = Palette.chart(ring.index)
         let scale = width / 0.15
-        let positions = ring.chart.positions
-        let middle = edge(place) + width * 0.56
-        // The same room for a sign with its degree on every ring: the smaller the ring, the wider the angle.
-        let gap = 0.108 * scale / middle * 180 / .pi
-        let places = WheelLayout.spread(positions.map { frame.layout.turn($0.longitude) }, gap: gap)
-        for (position, turn) in zip(positions, places) {
+        let middle = middle(place)
+        for (position, turn) in zip(ring.chart.positions, bodyPlaces(place)) {
             let (dot, spot) = (frame.at(position.longitude, edge(place)), frame.at(turn: turn, middle))
             context.stroke(
                 Path { $0.move(to: dot); $0.addLine(to: frame.at(turn: turn, edge(place) + width * 0.2)) },
@@ -121,11 +142,9 @@ struct SetWheelView: View {
     var body: some View {
         let rings = SetWheelPainter.Ring.all(of: tab)
         let (pair, aspects) = (tab.pair, tab.pairAspects.without(tab.hiding.objects))
-        Canvas { context, size in
-            SetWheelPainter(rings: rings, pair: pair, aspects: aspects, size: size, equalHouses: equalHouses)?
-                .draw(in: &context)
+        LiveWheel(aspects: aspects, pair: pair) { size, aspects in
+            SetWheelPainter(rings: rings, pair: pair, aspects: aspects, size: size, equalHouses: equalHouses)
         }
-        .aspectRatio(1, contentMode: .fit)
         .accessibilityLabel("Круг, карт: \(rings.count)")
         .accessibilityHint("Те же данные есть в таблицах рядом")
     }
