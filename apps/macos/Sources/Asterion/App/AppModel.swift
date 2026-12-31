@@ -9,6 +9,16 @@ final class AppModel {
         let file: URL
     }
 
+    /// A chart that others need waits for the answer what becomes of them.
+    struct Removal {
+        let tab: OpenChart
+        let id: UInt32
+        /// Everything that needs the chart, near and far.
+        let dependents: [UInt32]
+        /// They only follow its clock, so they can live without it.
+        let canStay: Bool
+    }
+
     enum Sheet: Identifiable {
         case newChart
         case edit(OpenChart)
@@ -20,6 +30,8 @@ final class AppModel {
         case aspects([Aspect])
         case details(OpenChart)
         case importNotes([SetNote])
+        case profileCharts(ProfileRequest)
+        case takenProfiles([TakenProfile])
 
         var id: String {
             switch self {
@@ -33,6 +45,8 @@ final class AppModel {
             case .aspects: "aspects"
             case .details(let tab): "details \(tab.id)"
             case .importNotes: "import notes"
+            case .profileCharts(let request): "charts \(request.tab.id)"
+            case .takenProfiles: "taken profiles"
             }
         }
     }
@@ -62,6 +76,11 @@ final class AppModel {
     var notice: String?
     /// A file of an older version waits for the answer whether it may be replaced.
     var oldFile: OldFile?
+    var removal: Removal?
+    /// Built-in ones first, the usual one before all.
+    var profiles: [OpenProfile] = []
+    /// Files of profiles that cannot be read.
+    var damagedProfiles: [String] = []
     /// Where the two texts above are shown: the window used last.
     var messageWindow = MessageWindow.main
     /// The field of the quick search in the database window has the focus.
@@ -69,6 +88,9 @@ final class AppModel {
 
     /// Nil in tests: nothing is kept between launches.
     @ObservationIgnored private let tabsFile: URL?
+
+    /// Photographs of clients. Nil in tests.
+    var photos: URL? { tabsFile?.deletingLastPathComponent().appending(path: "Фотографии") }
 
     let criteria: SearchModel
     @ObservationIgnored let pasteboard: NSPasteboard
@@ -82,6 +104,7 @@ final class AppModel {
         self.tabsFile = tabsFile
         // Read before `reload`, which writes the list of open tabs.
         let list = tabsFile.map(OpenChartList.read)
+        reloadProfiles()
         try reload()
         if let list { openTabs(list) }
     }
@@ -95,6 +118,8 @@ final class AppModel {
             tabsFile: folder.appending(path: "Открытые карты.json"))
     }
 
+    /// The engine always has at least one.
+    var usualProfile: OpenProfile { profiles[0] }
     var active: OpenChart? { tabs.first { $0.id == activeID } }
     var selected: Client? { everything.first { $0.id == selection } }
     /// Records of the chosen database.
@@ -191,26 +216,29 @@ final class AppModel {
         }
         perform {
             let client = try engine.client(id: id)
-            if !client.isFolder { add(OpenChart(client: client)) }
+            if !client.isFolder { add(OpenChart(client: client, profile: usualProfile)) }
         }
     }
 
-    func openDraft(_ draft: ClientDraft) { add(OpenChart(draft: draft)) }
+    func openDraft(_ draft: ClientDraft) { add(OpenChart(draft: draft, profile: usualProfile)) }
 
     /// A chart of the present moment for the place of the active chart, or for the last place used.
     func openNow() {
         perform {
-            let place =
-                try active?.draft?.place ?? engine.recentPlaces(limit: 1).first
-                ?? Place(name: "Москва", latitude: 55.752_22, longitude: 37.615_56)
-            let zone = engine.zoneAt(latitude: place.latitude, longitude: place.longitude) ?? "Etc/UTC"
-            let jd = Date.now.timeIntervalSince1970 / 86400 + 2_440_587.5
-            openDraft(
-                ClientDraft(
-                    name: "", sex: .unspecified, comment: "",
-                    time: try engine.timeAt(jdUt: jd, zone: zone), place: place,
-                    settings: try engine.defaultSettings()))
+            openDraft(try draftOfNow(at: active?.draft?.place))
         }
+    }
+
+    func draftOfNow(at place: Place?) throws -> ClientDraft {
+        let place =
+            try place ?? engine.recentPlaces(limit: 1).first
+            ?? Place(name: "Москва", latitude: 55.752_22, longitude: 37.615_56)
+        let zone = engine.zoneAt(latitude: place.latitude, longitude: place.longitude) ?? "Etc/UTC"
+        let jd = Date.now.timeIntervalSince1970 / 86400 + 2_440_587.5
+        return ClientDraft(
+            name: "", sex: .unspecified, comment: "",
+            time: try engine.timeAt(jdUt: jd, zone: zone), place: place,
+            settings: try engine.defaultSettings())
     }
 
     /// Changes only the open chart; the database waits for `writeToDatabase`.
@@ -223,11 +251,18 @@ final class AppModel {
     }
 
     func shift(_ direction: Int32) {
-        guard let tab = active, tab.hasClock, var draft = tab.draft else { return }
+        guard let tab = active, tab.hasClock else { return }
+        // A chart that follows the clock of another one moves together with it.
+        let id = clock(of: tab.selectedID, in: tab)
+        guard let index = tab.members.firstIndex(where: { $0.id == id }), var draft = tab.members[index].draft
+        else { return }
         perform {
             draft.time = try engine.shiftTime(
                 time: draft.time, unit: shiftUnit, amount: direction * Int32(clamping: shiftAmount))
-            change(tab, to: draft)
+            tab.members[index].change(to: draft)
+            tab.isSetChanged = tab.keepsFile
+            calculate(tab)
+            keepTabs()
         }
     }
 
@@ -307,27 +342,28 @@ final class AppModel {
 
     private func openTabs(_ list: OpenChartList) {
         for entry in list.entries {
-            if let set = entry.set {
-                if let tab = restore(set) { tabs.append(tab) }
-                continue
-            }
-            let client = entry.clientID.flatMap { try? engine.client(id: $0) }
-            if let draft = entry.draft {
-                tabs.append(OpenChart(draft: draft, client: client))
-            } else if let client {
-                tabs.append(OpenChart(client: client))
-            }
+            guard let tab = restore(entry) else { continue }
+            if let profile = entry.profile { restore(profile, in: tab) }
+            tabs.append(tab)
         }
         tabs.forEach(calculate)
         activeID = tabs.indices.contains(list.active) ? tabs[list.active].id : tabs.last?.id
+    }
+
+    private func restore(_ entry: OpenChartList.Entry) -> OpenChart? {
+        if let set = entry.set { return restore(set) }
+        let client = entry.clientID.flatMap { try? engine.client(id: $0) }
+        if let draft = entry.draft { return OpenChart(draft: draft, client: client, profile: usualProfile) }
+        return client.map { OpenChart(client: $0, profile: usualProfile) }
     }
 
     func keepTabs() {
         guard let tabsFile else { return }
         let entries = tabs.map {
             $0.keepsFile
-                ? OpenChartList.Entry(set: openList($0))
-                : OpenChartList.Entry(clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil)
+                ? OpenChartList.Entry(set: openList($0), profile: $0.profile.saved)
+                : OpenChartList.Entry(
+                    clientID: $0.client?.id, draft: $0.isUnsaved ? $0.draft : nil, profile: $0.profile.saved)
         }
         let list = OpenChartList(
             entries: entries, active: tabs.firstIndex { $0.id == activeID } ?? 0)

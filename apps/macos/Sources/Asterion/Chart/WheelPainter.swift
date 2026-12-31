@@ -16,11 +16,11 @@ struct WheelPainter {
     private let glyphAt = 0.635
     private let aspectCircle = 0.535
 
-    init(chart: Chart, size: CGSize, equalHouses: Bool) {
+    init(chart: Chart, size: CGSize, equalHouses: Bool, start: Double? = nil) {
         self.chart = chart
         center = CGPoint(x: size.width / 2, y: size.height / 2)
         radius = min(size.width, size.height) / 2
-        layout = WheelLayout(cusps: chart.houses.cusps, equalHouses: equalHouses)
+        layout = WheelLayout(cusps: chart.houses.cusps, equalHouses: equalHouses, start: start)
     }
 
     func draw(in context: inout GraphicsContext) {

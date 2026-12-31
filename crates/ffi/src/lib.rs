@@ -6,16 +6,17 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use astro_core::{
-    Aspect, Body, Chart, ChartInput, ChartKind, ChartOutcome, Condition, Eclipse, Ephemeris,
-    EphemerisError, HoraryAnalysis, LinkError, OrbScheme, Part, ReturnMoment, SetError, Settings,
-    Side, SignEvent,
+    Aspect, Body, Chart, ChartInput, ChartKind, ChartOutcome, Condition, Crosses, Eclipse,
+    Ephemeris, EphemerisError, HoraryAnalysis, LinkError, OrbScheme, Part, ReturnMoment, SetError,
+    Settings, Side, SignEvent,
 };
 use geo_time::{
     Cities, City, CityError, Civil, LocalResolution, Moment, TimeError, TimeUnit, Zones,
 };
 use storage::{
-    ChartDraft, ChartFault, ChartSet, Client, ClientDraft, Collection, ImportReport, ImportedSet,
-    Place, RecordFilter, SourceVersion, Store, StoreError, TimeChoice,
+    ChartDraft, ChartFault, ChartGroup, ChartSet, Client, ClientDraft, Collection, ImportReport,
+    ImportedSet, ObjectRules, Place, Profile, ProfileFolder, ProfileList, RecordFilter,
+    SourceVersion, Store, StoreError, TakenProfile, TimeChoice,
 };
 
 uniffi::setup_scaffolding!();
@@ -62,12 +63,14 @@ pub enum EngineError {
     UnknownKind { chart: String, kind: String },
     #[error("the chart {chart} of the file has a bad parameter {parameter}")]
     BadParameter { chart: String, parameter: String },
+    #[error("this is not a screen profile, or the file is damaged")]
+    BadProfile,
+    #[error("there are no profiles of Sotis in the folder")]
+    NoProfiles,
     #[error("this is not a file of Sotis charts, or it is damaged")]
     NotSmh,
     #[error("no chart of the file can be opened")]
     NoCharts,
-    #[error("the charts depend on themselves")]
-    Cycle,
     #[error("links between charts: {detail}")]
     BadLinks { detail: String },
     #[error("the file was made by a newer version of the program")]
@@ -134,6 +137,8 @@ impl From<StoreError> for EngineError {
                     parameter: name,
                 },
             },
+            StoreError::BadProfile => Self::BadProfile,
+            StoreError::NoProfiles => Self::NoProfiles,
             StoreError::NotSmh => Self::NotSmh,
             StoreError::NoCharts => Self::NoCharts,
             StoreError::Links(e) => e.into(),
@@ -150,11 +155,8 @@ impl From<StoreError> for EngineError {
 
 impl From<LinkError> for EngineError {
     fn from(e: LinkError) -> Self {
-        match e {
-            LinkError::Cycle { .. } => Self::Cycle,
-            _ => Self::BadLinks {
-                detail: e.to_string(),
-            },
+        Self::BadLinks {
+            detail: e.to_string(),
         }
     }
 }
@@ -176,6 +178,7 @@ pub struct Engine {
     cities: Cities,
     zones: Zones,
     store: Mutex<Store>,
+    profiles: ProfileFolder,
 }
 
 impl Engine {
@@ -209,12 +212,73 @@ impl Engine {
     #[uniffi::constructor]
     pub fn new(data_dir: String, database: String) -> Result<Arc<Self>> {
         let data = Path::new(&data_dir);
+        let database = Path::new(&database);
         Ok(Arc::new(Self {
             ephemeris: Ephemeris::open(&data.join("ephe"))?,
             cities: Cities::open(&data.join("cities.sqlite"))?,
             zones: Zones::default(),
-            store: Mutex::new(Store::open(Path::new(&database))?),
+            store: Mutex::new(Store::open(database)?),
+            profiles: ProfileFolder::new(database.with_file_name("Profiles")),
         }))
+    }
+
+    // Screen profiles
+
+    /// The usual one comes first.
+    pub fn built_in_profiles(&self) -> Vec<Profile> {
+        storage::built_in_profiles()
+    }
+
+    pub fn profiles(&self) -> Result<ProfileList> {
+        Ok(self.profiles.list()?)
+    }
+
+    /// Takes the profiles from the folder of Sotis, which is only read.
+    pub fn take_profiles(&self, folder: String) -> Result<Vec<TakenProfile>> {
+        Ok(self.profiles.take_from_sotis(Path::new(&folder))?)
+    }
+
+    pub fn save_profile(&self, profile: Profile) -> Result<()> {
+        Ok(self.profiles.save_own(&profile)?)
+    }
+
+    pub fn delete_profile(&self, name: String) -> Result<()> {
+        Ok(self.profiles.delete_own(&name)?)
+    }
+
+    /// The charts a panel shows, as places in the list of slots, the main one first.
+    pub fn panel_charts(&self, profile: Profile, screen: u32, panel: u32) -> Vec<u32> {
+        profile.charts_of(screen as usize, panel)
+    }
+
+    /// The charts a profile makes from the chosen ones, numbered from `first_id`.
+    pub fn made_charts(
+        &self,
+        profile: Profile,
+        chosen: Vec<ChartDraft>,
+        first_id: u32,
+    ) -> Result<Vec<ChartDraft>> {
+        let settings = self.default_settings()?;
+        Ok(profile.made_charts(&chosen, first_id, &settings)?)
+    }
+
+    pub fn chart_group(&self, kind: ChartKind) -> ChartGroup {
+        ChartGroup::of(kind)
+    }
+
+    pub fn usual_kind(&self, group: ChartGroup) -> ChartKind {
+        group.usual_kind()
+    }
+
+    /// The chart without what the profile hides.
+    pub fn with_rules(&self, mut chart: Chart, rules: ObjectRules) -> Chart {
+        rules.apply(&mut chart);
+        chart
+    }
+
+    /// Planets by elements and crosses.
+    pub fn crosses(&self, chart: Chart, with_angles: bool) -> Crosses {
+        astro_core::crosses(&chart, with_angles)
     }
 
     // Charts
@@ -248,9 +312,16 @@ impl Engine {
     }
 
     /// Every chart of a set, in the order given. One that fails takes only its dependents with it.
-    pub fn calculate_set(&self, charts: Vec<ChartDraft>) -> Result<Vec<ChartOutcome>> {
+    pub fn calculate_set(&self, mut charts: Vec<ChartDraft>) -> Result<Vec<ChartOutcome>> {
+        storage::follow_sources(&mut charts, &self.zones)?;
         let specs = storage::specs(&charts)?;
         Ok(astro_core::calculate_set(&self.ephemeris, &specs)?)
+    }
+
+    /// The same charts, where those with a source have its clock time.
+    pub fn follow_sources(&self, mut charts: Vec<ChartDraft>) -> Result<Vec<ChartDraft>> {
+        storage::follow_sources(&mut charts, &self.zones)?;
+        Ok(charts)
     }
 
     /// Charts that depend on this one, also through others.
@@ -277,6 +348,11 @@ impl Engine {
     /// Aspects of the first chart to the second one, by the orbs of the first.
     pub fn aspects_between(&self, first: Side, second: Side) -> Vec<Aspect> {
         astro_core::aspects_between(&first, &second)
+    }
+
+    /// Aspects of the cusps of the first chart to the second one.
+    pub fn cusp_aspects_between(&self, first: Side, second: Side) -> Vec<Aspect> {
+        astro_core::cusp_aspects_between(&first, &second)
     }
 
     /// Orbs inside a chart of this kind as installed.

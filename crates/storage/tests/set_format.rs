@@ -62,10 +62,13 @@ fn a_file_of_the_first_version_loses_nothing() {
     assert_eq!(ChartSet::read(&file).unwrap(), set);
     // All but the kinds is written as it was.
     let (mut old, mut new) = (json(&sample()), json(&file));
-    assert_eq!((&old["version"], &new["version"]), (&1.into(), &2.into()));
+    assert_eq!((&old["version"], &new["version"]), (&1.into(), &3.into()));
     for v in [&mut old, &mut new] {
         for chart in v["charts"].as_array_mut().unwrap() {
-            chart.as_object_mut().unwrap().remove("kind").unwrap();
+            let chart = chart.as_object_mut().unwrap();
+            chart.remove("kind").unwrap();
+            // There were no sources before the third version.
+            assert!(chart.remove("source").is_none_or(|s| s.is_null()));
         }
     }
     assert_eq!(old["charts"], new["charts"]);

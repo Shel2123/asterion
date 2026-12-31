@@ -4,8 +4,7 @@
 use std::path::Path;
 
 use astro_core::{
-    BaresmaWay, Body, ChartKind, DirectionWay, LinkError, Period, ProgressionWay, Settings,
-    ThematicTarget,
+    BaresmaWay, Body, ChartKind, DirectionWay, Period, ProgressionWay, Settings, ThematicTarget,
 };
 use geo_time::{Moment, Zones, civil_at};
 
@@ -48,7 +47,8 @@ pub enum NoteReason {
     // The chart is in the set.
     /// The file has no offset although the place has one: the clock shows UTC.
     NoOffset,
-    /// In Sotis this chart took its clock time from another one; here it stands on its own.
+    /// In Sotis this chart was linked to another one, but the clocks of the two differ or the
+    /// other is not here. It stands on its own.
     WasVirtual,
     /// The mean of one chart is that chart.
     MeanOfOne,
@@ -56,7 +56,7 @@ pub enum NoteReason {
 
 /// What `InitStr` says, before the links are known.
 #[derive(Debug, Clone, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Known(ChartKind),
     Unknown(String),
 }
@@ -101,7 +101,7 @@ fn import(ini: &Ini, zones: &Zones, settings: &Settings) -> Result<ImportedSet, 
         notes: Vec::new(),
     };
     let entries = reader.entries(usize::from(count));
-    let usable = reader.usable(&entries)?;
+    let usable = reader.usable(&entries);
     let charts = reader.join(&entries, &usable);
     if charts.is_empty() {
         return Err(StoreError::NoCharts);
@@ -292,6 +292,7 @@ impl Reader<'_> {
             id: 0,
             kind,
             bases: Vec::new(),
+            source: None,
             converse: self.ini.get(section, "Obrat") == Some("1"),
             draft: ClientDraft {
                 name: self.text(section, "Name"),
@@ -319,60 +320,17 @@ impl Reader<'_> {
         })
     }
 
-    /// `type;name;code;numbers…`. A code that Sotis does not know means the usual kind of the type.
     fn kind(&self, section: &str, init: &str) -> Kind {
-        let fields: Vec<_> = init.split(';').map(str::trim).collect();
-        let field = |i: usize| fields.get(i).copied().unwrap_or_default();
-        let whole = |i: usize| field(i).parse::<usize>().ok();
-        let code = field(2).to_uppercase();
-        let plain = code.is_empty() || code.bytes().all(|b| b.is_ascii_digit());
-        let decimal = |i: usize| field(i).replace(',', ".").parse::<f64>().ok();
-        let known = match (code.as_str(), field(0)) {
-            _ if fixed(&code).is_some() => fixed(&code),
-            ("PR_USER", _) => progression([whole(3), whole(4), whole(5), whole(6)]),
-            ("DR_USER", _) => direction(whole(3), whole(4), decimal(5)),
-            ("PR_ARCMC", _) => arc_progression(decimal(3), whole(4), whole(5)),
-            ("DR_PROFECT", _) => profection(whole(3), or_one(field(5), decimal(5))),
-            ("RT_TNODE", _) => Some(ChartKind::NodeReturn {
-                // Sotis itself leaves the number out, and then it is the birth.
-                number: whole(3).and_then(|n| u8::try_from(n).ok()).unwrap_or(0),
-            }),
-            ("THEMATIC", _) => thematic([field(3), field(5)], whole(4)),
-            (_, "" | "0") if plain => Some(ChartKind::Natal),
-            (_, "1") if plain => Some(ChartKind::Transit),
-            (_, "4") if plain || code == "RT_USER" => {
-                planet(whole(2).unwrap_or(0)).map(|planet| ChartKind::Return {
-                    planet,
-                    skip: self
-                        .ini
-                        .get(section, "DataObr.Num")
-                        .and_then(|n| n.parse::<i8>().ok())
-                        .map_or(0, i32::from),
-                })
-            }
-            (_, "5") if plain || code == "COMPOSIT" => Some(if code == "1" {
-                ChartKind::Composite
-            } else {
-                ChartKind::Average
-            }),
-            _ => None,
-        };
-        known.map_or_else(
-            || {
-                let title = [field(1), field(2), field(0)];
-                let title = title.into_iter().find(|t| !t.is_empty());
-                Kind::Unknown(title.unwrap_or_default().to_owned())
-            },
-            Kind::Known,
-        )
+        let skip = self.ini.get(section, "DataObr.Num");
+        kind_of(init, skip.and_then(|n| n.parse::<i8>().ok()).unwrap_or(0))
     }
 
     // The set
 
     /// Which entries become charts. The rest get a note, and so does everything based on them.
-    fn usable(&mut self, entries: &[Entry]) -> Result<Vec<bool>, StoreError> {
+    fn usable(&mut self, entries: &[Entry]) -> Vec<bool> {
         let mut known: Vec<Option<bool>> = vec![None; entries.len()];
-        // Every pass settles at least one entry, or the rest is a cycle.
+        // Every pass but the last settles at least one entry.
         while known.contains(&None) {
             let mut moved = false;
             for (i, entry) in entries.iter().enumerate() {
@@ -406,12 +364,15 @@ impl Reader<'_> {
                 }
             }
             if !moved {
-                let ids = (0..entries.len()).filter(|&i| known[i].is_none());
-                let ids = ids.map(|i| entries[i].number).collect();
-                return Err(LinkError::Cycle { ids }.into());
+                break;
             }
         }
-        Ok(known.into_iter().map(|k| k == Some(true)).collect())
+        // What is left is in a circle or hangs on one. The calculation says so at each chart.
+        let left = |entry: &Entry| matches!(entry.kind, Kind::Known(_)) && entry.draft.is_ok();
+        let pairs = known.into_iter().zip(entries);
+        pairs
+            .map(|(k, entry)| k.unwrap_or_else(|| left(entry)))
+            .collect()
     }
 
     fn join(&mut self, entries: &[Entry], usable: &[bool]) -> Vec<ChartDraft> {
@@ -436,7 +397,10 @@ impl Reader<'_> {
             if twin[i] != i {
                 continue;
             }
-            if entry.source.is_some() {
+            let source = entry.source.filter(|&s| {
+                usable[s] && !is_mean(&entries[s].kind) && keeps_clock_of(entry, &entries[s])
+            });
+            if entry.source.is_some() && source.is_none() {
                 self.note(entry, NoteReason::WasVirtual);
             }
             if self.lacks_offset(draft) {
@@ -448,6 +412,7 @@ impl Reader<'_> {
             charts.push(ChartDraft {
                 id: number(i),
                 bases: entry.bases.iter().map(|&b| number(twin[b])).collect(),
+                source: source.map(|s| number(twin[s])),
                 ..draft.clone()
             });
         }
@@ -494,6 +459,15 @@ fn bad(field: &str) -> NoteReason {
 
 fn is_mean(kind: &Kind) -> bool {
     matches!(kind, Kind::Known(ChartKind::Composite | ChartKind::Average))
+}
+
+/// Whether the link of a virtual chart to its source still holds, so that following it moves
+/// nothing.
+fn keeps_clock_of(chart: &Entry, source: &Entry) -> bool {
+    let (Ok(a), Ok(b)) = (&chart.draft, &source.draft) else {
+        return false;
+    };
+    a.draft.time.local == b.draft.time.local
 }
 
 /// The same chart twice.
@@ -556,6 +530,50 @@ fn progression([amount, unit, life_amount, life_unit]: [Option<usize>; 4]) -> Op
         life_amount: amount_of(life_amount)?.into(),
         life_unit: *PERIODS.get(life_unit?)?,
     })
+}
+
+/// `type;name;code;numbers…`. A code that Sotis does not know means the usual kind of the type.
+pub(crate) fn kind_of(init: &str, skip: i8) -> Kind {
+    let fields: Vec<_> = init.split(';').map(str::trim).collect();
+    let field = |i: usize| fields.get(i).copied().unwrap_or_default();
+    let whole = |i: usize| field(i).parse::<usize>().ok();
+    let code = field(2).to_uppercase();
+    let plain = code.is_empty() || code.bytes().all(|b| b.is_ascii_digit());
+    let decimal = |i: usize| field(i).replace(',', ".").parse::<f64>().ok();
+    let known = match (code.as_str(), field(0)) {
+        _ if fixed(&code).is_some() => fixed(&code),
+        ("PR_USER", _) => progression([whole(3), whole(4), whole(5), whole(6)]),
+        ("DR_USER", _) => direction(whole(3), whole(4), decimal(5)),
+        ("PR_ARCMC", _) => arc_progression(decimal(3), whole(4), whole(5)),
+        ("DR_PROFECT", _) => profection(whole(3), or_one(field(5), decimal(5))),
+        ("RT_TNODE", _) => Some(ChartKind::NodeReturn {
+            // Sotis itself leaves the number out, and then it is the birth.
+            number: whole(3).and_then(|n| u8::try_from(n).ok()).unwrap_or(0),
+        }),
+        ("THEMATIC", _) => thematic([field(3), field(5)], whole(4)),
+        (_, "" | "0") if plain => Some(ChartKind::Natal),
+        (_, "1") if plain => Some(ChartKind::Transit),
+        (_, "4") if plain || code == "RT_USER" => {
+            planet(whole(2).unwrap_or(0)).map(|planet| ChartKind::Return {
+                planet,
+                skip: skip.into(),
+            })
+        }
+        (_, "5") if plain || code == "COMPOSIT" => Some(if code == "1" {
+            ChartKind::Composite
+        } else {
+            ChartKind::Average
+        }),
+        _ => None,
+    };
+    known.map_or_else(
+        || {
+            let title = [field(1), field(2), field(0)];
+            let title = title.into_iter().find(|t| !t.is_empty());
+            Kind::Unknown(title.unwrap_or_default().to_owned())
+        },
+        Kind::Known,
+    )
 }
 
 /// Codes that need no numbers. One of them has a Cyrillic letter in Sotis.

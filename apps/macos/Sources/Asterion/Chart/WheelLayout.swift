@@ -7,6 +7,8 @@ struct WheelLayout {
     /// stretch, as in Sotis. Otherwise the signs are equal.
     let cusps: [Double]
     let equalHouses: Bool
+    /// What stands on the left when the signs are equal. Nil for the ascendant.
+    var start: Double?
 
     /// Degrees from the ascendant along the wheel, 0..<360.
     func turn(_ longitude: Double) -> Double {
@@ -14,7 +16,7 @@ struct WheelLayout {
             let d = (a - b).truncatingRemainder(dividingBy: 360)
             return d < 0 ? d + 360 : d
         }
-        guard equalHouses else { return ahead(longitude, cusps[0]) }
+        guard equalHouses else { return ahead(longitude, start ?? cusps[0]) }
         for house in cusps.indices {
             let width = ahead(cusps[(house + 1) % 12], cusps[house])
             let passed = ahead(longitude, cusps[house])

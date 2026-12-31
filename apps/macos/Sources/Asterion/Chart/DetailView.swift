@@ -6,9 +6,11 @@ struct DetailView: View {
     let tab: OpenChart
 
     var body: some View {
+        // A profile with charts of its own shows the rest even when one of them is not calculated.
+        let hasOthers = !tab.profile.profile.usesOpenCharts && tab.members.contains { $0.chart != nil }
         switch tab.state {
-        case .ready(let chart, let events):
-            ChartView(model: model, tab: tab, chart: chart, events: events)
+        case .ready: ProfileScreenView(model: model, tab: tab)
+        case _ where hasOthers: ProfileScreenView(model: model, tab: tab)
         case .blocked:
             let status = tab.client?.timeStatus ?? .missing
             ContentUnavailableView {

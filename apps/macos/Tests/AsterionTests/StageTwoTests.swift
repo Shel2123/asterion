@@ -265,7 +265,7 @@ struct StageTwoTests {
         expected += chart.parts.map { $0.kind.title + ZodiacDegree($0.longitude).short }
         expected += chart.stars.map { $0.name + ZodiacDegree($0.longitude).short }
         expected += chart.aspects.map { Degrees.short($0.orb) }
-        let clock = EventClock(model.engine, tab, chart)
+        let clock = EventClock(model.engine, tab.selected, chart)
         expected += events.map(clock.text)
         expected += events.compactMap { $0.distance.map(Degrees.way) }
         expected += ["Мурманск", "Порфирий", "здесь система не определена", "Слова клиента", chart.ephemerisVersion]

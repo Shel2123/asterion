@@ -95,13 +95,14 @@ struct SetTests {
         #expect(try jd(tab, 3) == moment)
     }
 
-    @Test func aBaseChartCannotBeRemovedOrTurnedIntoACycle() throws {
+    @Test func aBaseChartIsRemovedOnlyWithWhatRestsOnIt() throws {
         let model = try model()
         let tab = try chain(model)
         model.remove(1, from: tab)
         #expect(tab.members.count == 3)
         let names = [2, 3].compactMap { tab.member($0)?.listTitle }.map { "«\($0)»" }.joined(separator: ", ")
-        #expect(try #require(model.errorText).contains(names))
+        let removal = try #require(model.removal)
+        #expect(model.names(removal) == names && !removal.canStay)
         #expect(try model.engine.possibleBases(charts: model.drafts(of: tab), id: 2) == [1])
         #expect(try model.engine.possibleBases(charts: model.drafts(of: tab), id: 1).isEmpty)
 
@@ -123,7 +124,7 @@ struct SetTests {
         #expect(Set(tab.members.map(\.listTitle)).count == 3)
         #expect(tab.members[0].listTitle == "Рождение")
         model.remove(1, from: tab)
-        #expect(try #require(model.errorText).contains(tab.members[2].listTitle))
+        #expect(model.names(try #require(model.removal)).contains(tab.members[2].listTitle))
     }
 
     @Test func aCompositeFollowsBothCharts() throws {

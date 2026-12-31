@@ -94,6 +94,16 @@ impl Ini {
         Self(sections)
     }
 
+    pub fn sections(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+
+    /// Names of the keys that have a value, in lower case.
+    pub fn keys(&self, section: &str) -> impl Iterator<Item = &str> {
+        let keys = self.0.get(&section.to_lowercase()).into_iter().flatten();
+        keys.filter(|(_, v)| !v.is_empty()).map(|(k, _)| k.as_str())
+    }
+
     /// Sotis does not write empty values, so an empty one is the same as none.
     pub fn get(&self, section: &str, key: &str) -> Option<&str> {
         let value = self

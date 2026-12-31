@@ -13,6 +13,8 @@ struct SetMember: Identifiable {
     let id: UInt32
     var kind = ChartKind.natal
     var bases: [UInt32] = []
+    /// The chart whose clock this one follows.
+    var source: UInt32?
     var converse = false
     /// Nil means the orbs the kind has as installed.
     var crossOrbs: OrbScheme?
@@ -62,6 +64,9 @@ struct SetMember: Identifiable {
         ].joined(separator: ", ")
     }
 
+    /// Charts this one is made from.
+    var links: [UInt32] { bases + (source.map { [$0] } ?? []) }
+
     /// Whether the record may be used without questions about its time.
     var isTimeKnown: Bool { draft != nil && (isUnsaved || client?.timeStatus.allowsChart ?? true) }
 
@@ -69,7 +74,7 @@ struct SetMember: Identifiable {
     func linked(_ engine: Engine) -> ChartDraft? {
         guard let draft else { return nil }
         return ChartDraft(
-            id: id, kind: kind, bases: bases, converse: converse && kind.hasConverse, draft: draft,
+            id: id, kind: kind, bases: bases, source: source, converse: converse && kind.hasConverse, draft: draft,
             jdUt: isUnsaved ? savedMoment : client?.jdUt, crossOrbs: crossOrbs ?? engine.crossOrbs(kind: kind))
     }
 

@@ -8,7 +8,7 @@ struct EventsPanel: View {
     let clock: EventClock
 
     var body: some View {
-        Panel(title: "События в пределах знака") {
+        Panel(title: "События в пределах знака", isFlexible: true) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 5) {
                     section("Предшествующие события", events.filter { $0.jdUt < chart.input.jdUt })

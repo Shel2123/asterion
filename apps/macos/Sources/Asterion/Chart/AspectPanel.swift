@@ -4,7 +4,12 @@ import SwiftUI
 /// The aspect table of Sotis, to cusps or between bodies.
 struct AspectPanel: View {
     let chart: Chart
-    @State private var toCusps = true
+    @State private var toCusps: Bool
+
+    init(chart: Chart, toCusps: Bool) {
+        self.chart = chart
+        _toCusps = State(initialValue: toCusps)
+    }
 
     var body: some View {
         Panel(title: "Аспекты") {

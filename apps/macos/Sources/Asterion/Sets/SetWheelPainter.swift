@@ -1,8 +1,8 @@
 import EngineBindings
 import SwiftUI
 
-/// Several charts on one wheel. The inner chart gives the ascendant and the houses, every chart has
-/// a ring of its own, and lines join the two charts whose aspects are chosen.
+/// Several charts on one wheel. One chart gives the ascendant and the houses, every chart has a
+/// ring of its own, and lines join the two charts whose aspects are chosen.
 struct SetWheelPainter {
     struct Ring {
         let id: UInt32
@@ -15,25 +15,32 @@ struct SetWheelPainter {
     let pair: OpenChart.Pair
     let aspects: [Aspect]
     let frame: WheelPainter
+    /// The chart whose houses are drawn.
+    private let active: UInt32
 
     private let ringInner = WheelPainter.ringInner
     private var width: Double { min(0.15, 0.5 / Double(rings.count)) }
     private var aspectCircle: Double { ringInner - 0.01 - width * Double(rings.count) }
 
-    init?(rings: [Ring], pair: OpenChart.Pair, aspects: [Aspect], size: CGSize, equalHouses: Bool) {
-        guard let inner = rings.first else { return nil }
+    /// Without `active` the houses are those of the inner chart.
+    init?(
+        rings: [Ring], pair: OpenChart.Pair, aspects: [Aspect], size: CGSize, equalHouses: Bool,
+        active: UInt32? = nil, start: Double? = nil
+    ) {
+        guard let main = rings.first(where: { $0.id == active }) ?? rings.first else { return nil }
+        self.active = main.id
         self.rings = rings
         self.pair = pair
         self.aspects = aspects
-        frame = WheelPainter(chart: inner.chart, size: size, equalHouses: equalHouses)
+        frame = WheelPainter(chart: main.chart, size: size, equalHouses: equalHouses, start: start)
     }
 
     func draw(in context: inout GraphicsContext) {
         frame.drawSigns(&context)
         for place in rings.indices.dropFirst() {
             context.stroke(frame.circle(edge(place)), with: .color(Palette.line), lineWidth: 0.8)
-            drawCusps(&context, place)
         }
+        for place in rings.indices where rings[place].id != active { drawCusps(&context, place) }
         frame.drawHouses(&context, from: aspectCircle)
         drawAspects(&context)
         for place in rings.indices { drawBodies(&context, place) }
@@ -42,7 +49,7 @@ struct SetWheelPainter {
     /// The inner edge of a ring.
     private func edge(_ place: Int) -> Double { aspectCircle + width * Double(place) }
 
-    /// Outer charts mark their own cusps on their rings only.
+    /// The other charts mark their own cusps on their rings only.
     private func drawCusps(_ context: inout GraphicsContext, _ place: Int) {
         guard rings[place].chart.houses.exist else { return }
         let color = Palette.chart(rings[place].index)

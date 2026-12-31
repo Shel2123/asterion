@@ -592,6 +592,7 @@ pub struct ChartDraft {
     pub id: u32,
     pub kind: ChartKind,
     pub bases: Vec<u32>,
+    pub source: Option<u32>,
     pub converse: bool,
     pub draft: ClientDraft,
     pub jd_ut: Option<f64>,
@@ -629,6 +630,8 @@ pub enum NoteReason {
 #[uniffi::remote(Enum)]
 pub enum ChartProblem {
     Base { id: u32 },
+    Missing { id: u32 },
+    Cycle { ids: Vec<u32> },
     NoReturn { planet: Body, next: Option<f64> },
     NoMoment,
     BadNumbers,
@@ -653,4 +656,199 @@ pub struct Side {
     pub kind: ChartKind,
     pub chart: Chart,
     pub cross_orbs: OrbScheme,
+}
+
+// Screen profiles
+
+#[uniffi::remote(Enum)]
+pub enum ChartGroup {
+    Natal,
+    Transit,
+    Progression,
+    Direction,
+    Return,
+    Mean,
+}
+
+#[uniffi::remote(Record)]
+pub struct Profile {
+    pub name: String,
+    pub description: String,
+    pub uses_open_charts: bool,
+    pub slots: Vec<ProfileSlot>,
+    pub screens: Vec<ProfileScreen>,
+}
+
+#[uniffi::remote(Record)]
+pub struct ProfileSlot {
+    pub group: ChartGroup,
+    pub kind: Option<ChartKind>,
+    pub made_from: Option<MadeFrom>,
+    pub objects: ObjectRules,
+}
+
+#[uniffi::remote(Enum)]
+pub enum MadeFrom {
+    Source { base: u32, source: u32, skip: i32 },
+    Members { slots: Vec<u32> },
+}
+
+#[uniffi::remote(Record)]
+pub struct ObjectRules {
+    pub only: Vec<PairMember>,
+    pub hidden: Vec<PairMember>,
+    pub no_aspects_from: Vec<PairMember>,
+    pub no_aspects_to: Vec<PairMember>,
+    pub house_system: Option<HouseSystem>,
+}
+
+#[uniffi::remote(Record)]
+pub struct ProfileScreen {
+    pub title: String,
+    pub width: f64,
+    pub height: f64,
+    pub panels: Vec<ProfilePanel>,
+}
+
+#[uniffi::remote(Record)]
+pub struct ProfilePanel {
+    pub id: u32,
+    pub content: PanelContent,
+    pub charts: PanelCharts,
+    pub frame: PanelFrame,
+    pub leads_to: Option<u32>,
+}
+
+#[uniffi::remote(Record)]
+pub struct PanelFrame {
+    pub side: PanelSide,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[uniffi::remote(Enum)]
+pub enum PanelSide {
+    Free,
+    Top,
+    Bottom,
+    Left,
+    Right,
+    Whole,
+}
+
+#[uniffi::remote(Enum)]
+pub enum PanelCharts {
+    Own { slots: Vec<u32> },
+    Of { panel: u32 },
+    All,
+}
+
+#[uniffi::remote(Enum)]
+pub enum WheelStart {
+    Aries,
+    Ascendant,
+    ActiveAscendant,
+    Taurus,
+    Midheaven,
+}
+
+#[uniffi::remote(Enum)]
+pub enum Placement {
+    Start,
+    Center,
+    End,
+}
+
+#[uniffi::remote(Enum)]
+pub enum PanelContent {
+    Wheel {
+        start: WheelStart,
+        equal_houses: bool,
+        shown: Vec<bool>,
+        active: u32,
+        has_switches: bool,
+        harmonic: Option<f64>,
+        hidden: Vec<PairMember>,
+        without_aspects: Vec<PairMember>,
+    },
+    Positions,
+    Aspects {
+        from_cusps: bool,
+        to_cusps: bool,
+        from: Vec<PairMember>,
+        to: Vec<PairMember>,
+    },
+    Dignities,
+    Antiscia,
+    StarsAndPoints,
+    HigherPlanets,
+    Events,
+    Ruler,
+    Title,
+    Label {
+        text: String,
+        horizontal: Placement,
+        vertical: Placement,
+        owner: bool,
+    },
+    Image,
+    Crosses,
+    Status {
+        table: u32,
+    },
+    Horary,
+    Unsupported {
+        name: String,
+    },
+}
+
+#[uniffi::remote(Enum)]
+pub enum ProfileNote {
+    UnknownSetting { section: String, key: String },
+    BadValue { section: String, key: String },
+    UnsupportedPanel { screen: u32, name: String },
+    UnknownKind { slot: u32, title: String },
+    UnknownObject { code: String },
+    NoChart { screen: u32, panel: u32 },
+}
+
+#[uniffi::remote(Enum)]
+pub enum ProfileOrigin {
+    Own,
+    Sotis,
+}
+
+#[uniffi::remote(Record)]
+pub struct SavedProfile {
+    pub origin: ProfileOrigin,
+    pub profile: Profile,
+}
+
+#[uniffi::remote(Record)]
+pub struct ProfileList {
+    pub profiles: Vec<SavedProfile>,
+    pub damaged: Vec<String>,
+}
+
+#[uniffi::remote(Record)]
+pub struct TakenProfile {
+    pub name: String,
+    pub notes: Vec<ProfileNote>,
+    pub is_damaged: bool,
+    pub is_empty: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct SignCount {
+    pub all: u32,
+    pub classical: u32,
+    pub lights: u32,
+}
+
+#[uniffi::remote(Record)]
+pub struct Crosses {
+    pub signs: Vec<SignCount>,
+    pub leading: Vec<u32>,
 }

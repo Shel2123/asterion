@@ -15,7 +15,7 @@ extension AppModel {
             return
         }
         do {
-            let charts = drafts(of: tab)
+            let charts = try followSources(tab)
             let outcomes = try engine.calculateSet(charts: charts)
             var problems: [UInt32: ChartProblem] = [:]
             for (index, outcome) in outcomes.enumerated() {
@@ -37,6 +37,28 @@ extension AppModel {
             for index in tab.members.indices { tab.members[index].state = .failed(message(for: error)) }
         }
         calculatePair(tab)
+    }
+
+    /// Charts that follow the clock of another one take its time, on the screen too.
+    private func followSources(_ tab: OpenChart) throws -> [ChartDraft] {
+        let charts = try engine.followSources(charts: drafts(of: tab))
+        for (index, chart) in charts.enumerated() where chart.source != nil {
+            guard tab.members[index].draft?.time != chart.draft.time else { continue }
+            tab.members[index].change(to: chart.draft)
+            tab.members[index].savedMoment = chart.jdUt
+        }
+        return charts
+    }
+
+    /// The chart whose own time stands behind this one.
+    func clock(of id: UInt32, in tab: OpenChart) -> UInt32 {
+        var id = id
+        // A chain cannot be longer than the set; a circle ends here too.
+        for _ in tab.members {
+            guard let source = tab.member(id)?.source, tab.member(source) != nil else { break }
+            id = source
+        }
+        return id
     }
 
     func drafts(of tab: OpenChart) -> [ChartDraft] { tab.members.compactMap { $0.linked(engine) } }
@@ -75,8 +97,12 @@ extension AppModel {
         switch problem {
         case .base(let id):
             guard let base = tab.member(id), let reason = all[id] else { return "Не рассчитана опорная карта." }
-            // Links have no cycles, so the chain ends.
+            // A circle has a problem of its own, so the chain ends.
             return "Не рассчитана опорная карта «\(base.title)». \(text(reason, of: base, in: tab, all))"
+        case .missing: return "В наборе нет карты, от которой зависит эта."
+        case .cycle(let ids):
+            let names = ids.compactMap { tab.member($0) }.map { "«\($0.listTitle)»" }.joined(separator: ", ")
+            return "Карты ссылаются друг на друга по кругу: \(names)."
         case .noReturn(let planet, let next):
             let near = next.flatMap { jd in member.draft.flatMap { clockText(jd, $0.time) } }
             return "\(planet.title): к этой дате нужного возвращения ещё не было. "
@@ -99,7 +125,7 @@ extension AppModel {
             ? a.aspects : engine.aspectsBetween(first: side(first, a), second: side(second, b))
     }
 
-    private func side(_ member: SetMember, _ chart: Chart) -> Side {
+    func side(_ member: SetMember, _ chart: Chart) -> Side {
         Side(kind: member.kind, chart: chart, crossOrbs: member.crossOrbs ?? engine.crossOrbs(kind: member.kind))
     }
 
@@ -110,7 +136,7 @@ extension AppModel {
     }
 
     /// The chart itself against what it is based on. Rings have no say in it.
-    private func usualPair(_ tab: OpenChart, for id: UInt32) -> OpenChart.Pair {
+    func usualPair(_ tab: OpenChart, for id: UInt32) -> OpenChart.Pair {
         let base = tab.member(id)?.bases.first ?? tab.members.map(\.id).filter { $0 != id }.min() ?? id
         return OpenChart.Pair(first: id, second: base)
     }
@@ -137,7 +163,11 @@ extension AppModel {
         if let client, draft == ClientDraft(client), link.kind == .natal {
             member.draft = draft
             member.isUnsaved = false
-        } else if draft != member.draft {
+        } else if let old = member.draft, draft != old {
+            // Time entered by hand is the chart's own.
+            if draft.time.local != old.time.local { member.source = nil }
+            member.change(to: draft)
+        } else if member.draft == nil {
             member.change(to: draft)
         }
         if let index = tab.members.firstIndex(where: { $0.id == member.id }) {
@@ -150,22 +180,39 @@ extension AppModel {
         finish(tab)
     }
 
-    /// A chart that others are based on stays.
+    /// Asks first when other charts need this one.
     func remove(_ id: UInt32, from tab: OpenChart) {
-        guard tab.hasSeveral, let member = tab.member(id) else { return }
+        guard tab.hasSeveral, tab.member(id) != nil else { return }
         perform {
             let dependents = try engine.dependents(charts: drafts(of: tab), id: id)
-            guard dependents.isEmpty else {
-                let names = dependents.compactMap { tab.member($0) }.map { "«\($0.listTitle)»" }.joined(separator: ", ")
-                errorText = "Карту «\(member.listTitle)» убрать нельзя, от неё зависят: \(names). "
-                    + "Сначала уберите их или выберите им другую опорную карту."
-                return
-            }
-            tab.members.removeAll { $0.id == id }
-            if tab.selectedID == id { tab.selectedID = tab.members[0].id }
-            if tab.pair.first == id || tab.pair.second == id { tab.pair = usualPair(tab, for: tab.selectedID) }
-            finish(tab)
+            if dependents.isEmpty { return remove([id], in: tab) }
+            let isBase = tab.members.contains { $0.bases.contains(id) }
+            removal = Removal(tab: tab, id: id, dependents: dependents, canStay: !isBase)
         }
+    }
+
+    func finishRemoval(_ removal: Removal, keepingDependents: Bool) {
+        let tab = removal.tab
+        guard keepingDependents else { return remove([removal.id] + removal.dependents, in: tab) }
+        for index in tab.members.indices where tab.members[index].source == removal.id {
+            tab.members[index].source = nil
+        }
+        remove([removal.id], in: tab)
+    }
+
+    func names(_ removal: Removal) -> String {
+        removal.dependents.compactMap { removal.tab.member($0) }.map { "«\($0.listTitle)»" }.joined(separator: ", ")
+    }
+
+    private func remove(_ ids: [UInt32], in tab: OpenChart) {
+        let rest = tab.members.filter { !ids.contains($0.id) }
+        guard !rest.isEmpty else { return close(tab) }
+        tab.members = rest
+        if tab.member(tab.selectedID) == nil { tab.selectedID = rest[0].id }
+        if ids.contains(tab.pair.first) || ids.contains(tab.pair.second) {
+            tab.pair = usualPair(tab, for: tab.selectedID)
+        }
+        finish(tab)
     }
 
     /// Moves a chart to a neighbouring ring. Nothing is calculated again.
@@ -221,7 +268,7 @@ extension AppModel {
     private func importCharts(_ file: URL) {
         perform {
             let found = try engine.importSmh(file: file.path(percentEncoded: false))
-            let tab = OpenChart(found.set.charts.map { SetMember($0, client: nil) })
+            let tab = OpenChart(found.set.charts.map { SetMember($0, client: nil) }, profile: usualProfile)
             tab.isSetChanged = true
             tab.pair = usualPair(tab, for: tab.members.last { !$0.bases.isEmpty }?.id ?? tab.members[0].id)
             add(tab)
@@ -237,7 +284,7 @@ extension AppModel {
         }
         perform {
             let set = try engine.openSet(file: file.path(percentEncoded: false))
-            let tab = OpenChart(set.charts.map { SetMember($0, client: nil) })
+            let tab = OpenChart(set.charts.map { SetMember($0, client: nil) }, profile: usualProfile)
             tab.file = file
             tab.pair = usualPair(tab, for: tab.members.last { !$0.bases.isEmpty }?.id ?? tab.members[0].id)
             add(tab)
@@ -249,7 +296,7 @@ extension AppModel {
         let members = open.charts.charts.map { chart in
             SetMember(chart, client: open.clients[chart.id].flatMap { try? engine.client(id: $0) })
         }
-        let tab = OpenChart(members)
+        let tab = OpenChart(members, profile: usualProfile)
         if tab.member(open.selected) != nil { tab.selectedID = open.selected }
         if tab.member(open.pair.first) != nil, tab.member(open.pair.second) != nil { tab.pair = open.pair }
         tab.file = open.file
@@ -271,6 +318,7 @@ extension SetMember {
         self.init(id: chart.id, isUnsaved: true)
         kind = chart.kind
         bases = chart.bases
+        source = chart.source
         converse = chart.converse
         crossOrbs = chart.crossOrbs
         draft = chart.draft

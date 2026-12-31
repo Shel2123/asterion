@@ -1,10 +1,10 @@
 import EngineBindings
 import SwiftUI
 
-/// Columns are bodies, rows are cusps or bodies.
+/// Columns and rows are bodies or cusps.
 struct AspectGrid: View {
     let aspects: [Aspect]
-    let columns: [Planet]
+    let columns: [PairMember]
     let rows: [PairMember]
 
     static let cusps: [PairMember] = (1...12).map { .cusp($0) }
@@ -19,15 +19,15 @@ struct AspectGrid: View {
         Grid(horizontalSpacing: 1, verticalSpacing: 1) {
             GridRow {
                 Color.clear.frame(width: 24, height: 19)
-                ForEach(columns, id: \.self) { body in
-                    Glyph.planet(body, size: 15).frame(width: 19, height: 19).help(body.title)
+                ForEach(columns, id: \.self) { column in
+                    header(column).frame(width: 19, height: 19)
                 }
             }
             ForEach(rows, id: \.self) { row in
                 GridRow {
                     header(row).frame(width: 24, height: 19, alignment: .trailing)
-                    ForEach(columns, id: \.self) { body in
-                        cell(found[Pair(first: .body(body), second: row)])
+                    ForEach(columns, id: \.self) { column in
+                        cell(found[Pair(first: column, second: row)])
                     }
                 }
             }
@@ -37,7 +37,8 @@ struct AspectGrid: View {
     @ViewBuilder
     private func header(_ row: PairMember) -> some View {
         switch row {
-        case .cusp(let number): Text(cuspTitle(number)).font(.system(size: 10, weight: .semibold))
+        case .cusp(let number):
+            Text(cuspTitle(number)).font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
         case .body(let body): Glyph.planet(body, size: 15).help(body.title)
         }
     }
@@ -62,6 +63,6 @@ struct AspectGrid: View {
 extension AspectGrid {
     /// Aspects inside one chart.
     init(chart: Chart, rows: [PairMember]) {
-        self.init(aspects: chart.aspects, columns: chart.positions.map(\.body), rows: rows)
+        self.init(aspects: chart.aspects, columns: chart.positions.map { .body($0.body) }, rows: rows)
     }
 }

@@ -3,8 +3,7 @@
 use std::path::Path;
 
 use astro_core::{
-    BaresmaWay, Body, ChartKind, DirectionWay, LinkError, Period, ProgressionWay, Settings,
-    ThematicTarget,
+    BaresmaWay, Body, ChartKind, DirectionWay, Period, ProgressionWay, Settings, ThematicTarget,
 };
 use geo_time::Zones;
 use storage::{ChartSet, ImportedSet, NoteReason, StoreError};
@@ -222,10 +221,10 @@ fn virtual_charts_are_kept_once() {
     let ids: Vec<_> = found.set.charts.iter().map(|c| c.id).collect();
     assert_eq!(ids, [1, 2, 4, 5, 6, 7]);
     assert_eq!(found.set.charts[5].bases, [2]);
-    assert_eq!(
-        reasons(&found),
-        [(5, NoteReason::WasVirtual), (6, NoteReason::WasVirtual)]
-    );
+    // The first of the two still has the clock of its source, the second does not.
+    let sources: Vec<_> = found.set.charts.iter().map(|c| c.source).collect();
+    assert_eq!(sources, [None, None, None, Some(4), None, None]);
+    assert_eq!(reasons(&found), [(6, NoteReason::WasVirtual)]);
 }
 
 #[test]
@@ -289,10 +288,10 @@ fn some_files_are_not_opened_at_all() {
         event("1;x;TRANSIT").replace("Opor=0", "Opor=2"),
         event("1;x;TRANSIT").replace("Opor=0", "Opor=1"),
     ];
-    match read(&file(&ring)) {
-        Err(StoreError::Links(LinkError::Cycle { ids })) => assert_eq!(ids, [2, 3]),
-        other => panic!("{other:?}"),
-    }
+    // The circle is shown at its charts; the birth opens.
+    let found = read(&file(&ring)).unwrap();
+    let bases: Vec<_> = found.set.charts.iter().map(|c| &c.bases[..]).collect();
+    assert_eq!(bases, [&[][..], &[3], &[2]]);
 }
 
 /// `SOTIS_CHARTS=<list>` is made by a script that reads the files on its own. Both are private.

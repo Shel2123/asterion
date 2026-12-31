@@ -5,7 +5,13 @@ import SwiftUI
 struct PairPanel: View {
     let model: AppModel
     let tab: OpenChart
-    @State private var toCusps = false
+    @State private var toCusps: Bool
+
+    init(model: AppModel, tab: OpenChart, toCusps: Bool) {
+        self.model = model
+        self.tab = tab
+        _toCusps = State(initialValue: toCusps)
+    }
 
     var body: some View {
         Panel(title: "Аспекты") {
@@ -31,7 +37,7 @@ struct PairPanel: View {
             .labelsHidden()
             if let first = tab.member(tab.pair.first)?.chart, let second = tab.member(tab.pair.second)?.chart {
                 AspectGrid(
-                    aspects: tab.pairAspects, columns: first.positions.map(\.body),
+                    aspects: tab.pairAspects, columns: first.positions.map { .body($0.body) },
                     rows: toCusps ? AspectGrid.cusps : rows(second))
             } else {
                 Text("Одна из карт не рассчитана").foregroundStyle(.secondary)

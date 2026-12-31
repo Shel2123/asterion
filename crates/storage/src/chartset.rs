@@ -1,20 +1,22 @@
 //! A set of linked charts and its file. The file holds everything the charts are calculated from
 //! and no calculated numbers, so nothing in it can go stale.
 
-use std::io::Write;
+use std::collections::HashMap;
 use std::path::Path;
 
 use astro_core::{ChartId, ChartInput, ChartKind, ChartSpec, OrbScheme, check_links};
+use geo_time::{LocalResolution, Zones};
 use serde::{Deserialize, Serialize};
 
-use crate::{ClientDraft, StoreError, kind_file};
+use crate::file::{read_text, write_whole};
+use crate::{ClientDraft, StoreError, TimeChoice, kind_file};
 
 /// A saved moment may be finer than the clock reading, which has whole seconds.
 const CLOCK_ERROR_DAYS: f64 = 1.0 / 86400.0;
 
 const FORMAT: &str = "asterion-charts";
 /// What the program writes. docs/chart-set-format.md describes it.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// Kinds of charts were written as the code called them. Such files are still read.
 const FIRST_VERSION: u32 = 1;
 
@@ -34,6 +36,9 @@ pub struct ChartDraft {
     pub id: ChartId,
     pub kind: ChartKind,
     pub bases: Vec<ChartId>,
+    /// The chart whose clock time this one always has. The place and the offset are its own.
+    #[serde(default)]
+    pub source: Option<ChartId>,
     pub converse: bool,
     pub draft: ClientDraft,
     /// The moment of the record in the database. Empty when the clock reading is all there is.
@@ -60,6 +65,7 @@ impl ChartDraft {
             id: self.id,
             kind: self.kind,
             bases: self.bases.clone(),
+            source: self.source,
             converse: self.converse,
             event: ChartInput {
                 jd_ut: self.jd_ut.unwrap_or(clock),
@@ -73,6 +79,58 @@ impl ChartDraft {
 
 pub fn specs(charts: &[ChartDraft]) -> Result<Vec<ChartSpec>, StoreError> {
     charts.iter().map(ChartDraft::spec).collect()
+}
+
+/// Gives every chart with a source the clock time of that source, also through others. A chart whose
+/// chain is broken keeps what it has; the calculation says what is wrong with it.
+pub fn follow_sources(charts: &mut [ChartDraft], zones: &Zones) -> Result<(), StoreError> {
+    let places: HashMap<_, _> = charts.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
+    let mut settled: Vec<_> = charts.iter().map(|c| c.source.is_none()).collect();
+    // Every pass but the last settles at least one chart.
+    loop {
+        let next = (0..charts.len()).find_map(|i| {
+            let source = *places.get(&charts[i].source?)?;
+            (!settled[i] && settled[source]).then_some((i, source))
+        });
+        let Some((i, source)) = next else {
+            return Ok(());
+        };
+        let from = charts[source].clone();
+        take_time(&mut charts[i], &from, zones)?;
+        settled[i] = true;
+    }
+}
+
+fn take_time(chart: &mut ChartDraft, source: &ChartDraft, zones: &Zones) -> Result<(), StoreError> {
+    let from = &source.draft.time;
+    let own = &mut chart.draft.time;
+    if own.local != from.local {
+        own.local = from.local;
+        own.offset_seconds = offset_there(own, from, zones)?;
+    }
+    let difference = f64::from(from.offset_seconds - own.offset_seconds) / 86400.0;
+    chart.jd_ut = source.jd_ut.map(|jd| jd + difference);
+    Ok(())
+}
+
+/// The offset of the new clock reading in the zone of the chart. Without a zone it stays.
+fn offset_there(own: &TimeChoice, from: &TimeChoice, zones: &Zones) -> Result<i32, StoreError> {
+    let Some(zone) = &own.zone else {
+        return Ok(own.offset_seconds);
+    };
+    if own.zone == from.zone {
+        return Ok(from.offset_seconds);
+    }
+    Ok(match zones.resolve(zone, own.local)? {
+        LocalResolution::Unique(there) => there.offset_seconds,
+        // One of the two, or no such hour at all: the offset the chart had is as good as any.
+        LocalResolution::Repeated { first, second }
+            if own.offset_seconds != second.offset_seconds =>
+        {
+            first.offset_seconds
+        }
+        _ => own.offset_seconds,
+    })
 }
 
 /// Charts in the order of the rings, from the inner one.
@@ -99,6 +157,7 @@ struct WrittenChart<'a> {
     id: ChartId,
     kind: serde_json::Value,
     bases: &'a [ChartId],
+    source: Option<ChartId>,
     converse: bool,
     draft: &'a ClientDraft,
     jd_ut: Option<f64>,
@@ -111,6 +170,7 @@ impl<'a> From<&'a ChartDraft> for WrittenChart<'a> {
             id: chart.id,
             kind: kind_file::write(chart.kind),
             bases: &chart.bases,
+            source: chart.source,
             converse: chart.converse,
             draft: &chart.draft,
             jd_ut: chart.jd_ut,
@@ -130,6 +190,9 @@ struct ReadChart {
     id: ChartId,
     kind: serde_json::Value,
     bases: Vec<ChartId>,
+    /// Since version 3.
+    #[serde(default)]
+    source: Option<ChartId>,
     converse: bool,
     draft: ClientDraft,
     jd_ut: Option<f64>,
@@ -148,6 +211,7 @@ impl TryFrom<ReadChart> for ChartDraft {
             id: chart.id,
             kind,
             bases: chart.bases,
+            source: chart.source,
             converse: chart.converse,
             draft: chart.draft,
             jd_ut: chart.jd_ut,
@@ -176,16 +240,9 @@ fn header(text: &str) -> Result<Header, StoreError> {
     Ok(header)
 }
 
-fn read_text(file: &Path) -> Result<String, StoreError> {
-    std::fs::read_to_string(file).map_err(|e| match e.kind() {
-        std::io::ErrorKind::InvalidData => StoreError::BadSet,
-        _ => e.into(),
-    })
-}
-
 /// Whether saving over the file makes it unreadable for older builds that can open it now.
 pub fn is_old_set(file: &Path) -> bool {
-    let header = read_text(file).and_then(|text| header(&text));
+    let header = read_text(file, StoreError::BadSet).and_then(|text| header(&text));
     header.is_ok_and(|h| h.version < VERSION)
 }
 
@@ -212,19 +269,11 @@ impl ChartSet {
             charts: self.charts.iter().map(WrittenChart::from).collect(),
         };
         let text = serde_json::to_string_pretty(&written)?;
-        let mut name = file.file_name().ok_or(StoreError::BadSet)?.to_os_string();
-        name.push(".new");
-        let new = file.with_file_name(name);
-        let result = write_synced(&new, &text).and_then(|()| std::fs::rename(&new, file));
-        if result.is_err() {
-            // The first error says more than a failed cleaning.
-            let _ = std::fs::remove_file(&new);
-        }
-        Ok(result?)
+        write_whole(file, &text)
     }
 
     pub fn read(file: &Path) -> Result<Self, StoreError> {
-        let text = read_text(file)?;
+        let text = read_text(file, StoreError::BadSet)?;
         let set = if header(&text)?.version == FIRST_VERSION {
             serde_json::from_str(&text).map_err(|_| StoreError::BadSet)?
         } else {
@@ -237,12 +286,6 @@ impl ChartSet {
         set.check()?;
         Ok(set)
     }
-}
-
-fn write_synced(file: &Path, text: &str) -> std::io::Result<()> {
-    let mut f = std::fs::File::create(file)?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()
 }
 
 #[cfg(test)]
@@ -265,6 +308,7 @@ mod tests {
             id,
             kind,
             bases: bases.to_vec(),
+            source: None,
             converse: id == 2,
             draft: ClientDraft {
                 name: format!("Карта «{id}»"),
@@ -335,14 +379,6 @@ mod tests {
     fn a_bad_file_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("set.asterion");
-        let mut cycle = set();
-        cycle.charts[0].bases = vec![2];
-        assert!(matches!(
-            cycle.write(&file),
-            Err(StoreError::Links(LinkError::Cycle { .. }))
-        ));
-        assert!(!file.exists());
-
         set().write(&file).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         let read = |text: String| {
@@ -354,10 +390,10 @@ mod tests {
             edit(&mut v);
             v.to_string()
         };
-        let looped = value(|v| v["charts"][0]["bases"][0] = 2.into());
+        let twice = value(|v| v["charts"][0]["id"] = 3.into());
         assert!(matches!(
-            read(looped),
-            Err(StoreError::Links(LinkError::Cycle { .. }))
+            read(twice),
+            Err(StoreError::Links(LinkError::Repeated { id: 3 }))
         ));
         // Three hours between the clock and the saved moment.
         let shifted = value(|v| v["charts"][0]["jd_ut"] = 2_460_507.083_333.into());
@@ -379,5 +415,78 @@ mod tests {
         let kind = "progression.new".into();
         assert_eq!(fault, ChartFault::UnknownKind { kind });
         assert!(read(text.clone()).is_ok());
+    }
+
+    /// 1 → 2 → 3 by the clock; 2 is in Moscow like 1, and 3 is in Novosibirsk.
+    fn chain() -> ChartSet {
+        let mut charts = vec![
+            chart(1, ChartKind::Natal, &[], [6, 6, 21], 4),
+            chart(2, ChartKind::Natal, &[], [24, 1, 1], 3),
+            chart(3, ChartKind::Natal, &[], [24, 1, 1], 7),
+        ];
+        charts[1].source = Some(1);
+        charts[2].source = Some(2);
+        charts[2].draft.time.zone = Some("Asia/Novosibirsk".into());
+        ChartSet { charts }
+    }
+
+    #[test]
+    fn a_chain_of_sources_survives_the_file_and_follows_its_first_chart() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("set.asterion");
+        let zones = Zones::default();
+        let mut first = chain();
+        follow_sources(&mut first.charts, &zones).unwrap();
+        first.write(&file).unwrap();
+        let mut set = ChartSet::read(&file).unwrap();
+        assert_eq!(set, first);
+
+        // From summer to winter: Moscow loses an hour, and so does Novosibirsk.
+        let offsets = |set: &ChartSet| -> Vec<_> {
+            let times = set.charts.iter().map(|c| &c.draft.time);
+            times.map(|t| t.offset_seconds / 3600).collect()
+        };
+        assert_eq!(offsets(&set), [4, 4, 7]);
+        let time = &mut set.charts[0].draft.time;
+        (time.local.month, time.local.hour, time.offset_seconds) = (12, 9, 3 * 3600);
+        follow_sources(&mut set.charts, &zones).unwrap();
+        assert_eq!(offsets(&set), [3, 3, 6]);
+        for c in &set.charts {
+            assert_eq!(c.draft.time.local, set.charts[0].draft.time.local);
+        }
+        // The same clock three hours further east is three hours earlier.
+        let jd: Vec<_> = specs(&set.charts).unwrap();
+        assert!(((jd[0].event.jd_ut - jd[2].event.jd_ut) * 24.0 - 3.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_broken_chain_is_kept_and_changes_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("set.asterion");
+        for (from, to) in [(1, 9), (1, 1), (1, 2), (1, 3)] {
+            let mut set = chain();
+            set.charts[from - 1].source = Some(to);
+            let before = set.clone();
+            follow_sources(&mut set.charts, &Zones::default()).unwrap();
+            assert_eq!(set.charts, before.charts);
+            set.write(&file).unwrap();
+            assert_eq!(ChartSet::read(&file).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn older_versions_are_read_and_a_new_field_is_not_hidden_in_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("set.asterion");
+        set().write(&file).unwrap();
+        let mut old: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        old["version"] = 2.into();
+        for chart in old["charts"].as_array_mut().unwrap() {
+            chart.as_object_mut().unwrap().remove("source");
+        }
+        std::fs::write(&file, old.to_string()).unwrap();
+        assert!(is_old_set(&file));
+        assert_eq!(ChartSet::read(&file).unwrap(), set());
     }
 }

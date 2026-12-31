@@ -50,7 +50,7 @@ struct ReportPages {
 
     @MainActor
     private var chartContents: [AnyView] {
-        let clock = EventClock(engine, tab, chart)
+        let clock = EventClock(engine, tab.selected, chart)
         var pages = [AnyView(FirstPage(engine: engine, tab: tab, chart: chart, equalHouses: equalHouses))]
         pages.append(AnyView(TablesPage(chart: chart)))
         pages.append(AnyView(GridsPage(chart: chart)))

@@ -81,6 +81,37 @@ struct ScreenshotTests {
         }
     }
 
+    /// Every profile in the folder of Sotis named by SOTIS_FOLDER, on fictional charts.
+    @Test(.enabled(if: folder != nil && ProcessInfo.processInfo.environment["SOTIS_FOLDER"] != nil))
+    func everyProfile() async throws {
+        let folder = URL(filePath: try #require(Self.folder))
+        let model = try AppModel(
+            engine: Engine(
+                dataDir: AppResources.dataDirectory.path(percentEncoded: false),
+                database: folder.appending(path: "asterion.sqlite").path(percentEncoded: false)))
+        let sotis = try #require(ProcessInfo.processInfo.environment["SOTIS_FOLDER"])
+        model.takeProfiles(from: URL(filePath: sotis))
+        model.sheet = nil
+        let births = model.clients.filter { !$0.isFolder && $0.timeStatus.allowsChart }.compactMap { ClientDraft($0) }
+        for (number, profile) in model.profiles.enumerated() {
+            model.closeAll()
+            model.openDraft(births[0])
+            let tab = try #require(model.active)
+            if profile.profile.chosenSlots.count(where: { $0.group == .natal }) > 1 {
+                let orbs = model.engine.crossOrbs(kind: .natal)
+                model.put(ChartLink(kind: .natal, bases: [], crossOrbs: orbs), births[1], in: tab)
+            }
+            let choices = model.fitting(profile.profile, in: tab).map { $0.map(SlotChoice.member) ?? .now }
+            try model.apply(profile, profile.profile.usesOpenCharts ? [] : choices, in: tab)
+            for index in profile.profile.screens.indices {
+                model.showScreen(index, in: tab)
+                try await shoot(
+                    MainView(model: model), CGSize(width: 1440, height: 830), "profile-\(number)-\(index)", in: folder,
+                    appearances: [("light", .aqua)])
+            }
+        }
+    }
+
     /// A birth with a transit, a solar return and a direction, added one by one.
     private func shootSets(_ model: AppModel, in folder: URL) async throws {
         let source = try #require(model.tabs.first { $0.chart != nil }?.draft)
@@ -124,14 +155,19 @@ struct ScreenshotTests {
                 EditorView(model: model, target: .chart(tab)), CGSize(width: 640, height: 700), "kind-\(name)", in: folder)
         }
         for id in tab.members.dropLast().map(\.id).reversed() { model.remove(id, from: tab) }
+        // Charts others rest on stay; the question about them is not for the picture.
+        model.removal = nil
         try await shoot(MainView(model: model), CGSize(width: 1440, height: 830), "kind-alone", in: folder)
         try await shoot(
             EclipsePicker(engine: model.engine, year: 2024) { _ in }, CGSize(width: 400, height: 460),
             "eclipses", in: folder)
     }
 
-    private func shoot(_ view: some View, _ size: CGSize, _ name: String, in folder: URL) async throws {
-        for (suffix, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+    private func shoot(
+        _ view: some View, _ size: CGSize, _ name: String, in folder: URL,
+        appearances: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
+    ) async throws {
+        for (suffix, appearance) in appearances {
             let window = NSWindow(
                 contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled],
                 backing: .buffered, defer: false)

@@ -164,14 +164,18 @@ fn bodies(positions: &[Position]) -> Vec<Mover> {
         .collect()
 }
 
-fn to_cusps(rules: &Rules, bodies: &[Mover], houses: &Houses) -> Vec<Aspect> {
+fn cusps(houses: &Houses) -> Vec<Mover> {
     if !houses.exist {
         return Vec::new();
     }
     let cusps = (1..).zip(&houses.cusps);
-    let cusps: Vec<Mover> = cusps
+    cusps
         .map(|(n, &cusp)| (PairMember::Cusp(n), cusp, CUSP_SPEED))
-        .collect();
+        .collect()
+}
+
+fn to_cusps(rules: &Rules, bodies: &[Mover], houses: &Houses) -> Vec<Aspect> {
+    let cusps = cusps(houses);
     let pairs = bodies
         .iter()
         .flat_map(|a| cusps.iter().map(move |b| (*a, *b)));
@@ -206,4 +210,13 @@ pub(crate) fn cross(rules: &Rules, first: &Chart, second: &Chart) -> Vec<Aspect>
     let mut found: Vec<_> = pairs.filter_map(|(a, b)| test(rules, a, b)).collect();
     found.extend(to_cusps(rules, &from, &second.houses));
     found
+}
+
+/// Every cusp of one chart against every object and cusp of another.
+pub(crate) fn cross_from_cusps(rules: &Rules, first: &Chart, second: &Chart) -> Vec<Aspect> {
+    let from = cusps(&first.houses);
+    let mut to = bodies(&second.positions);
+    to.extend(cusps(&second.houses));
+    let pairs = from.iter().flat_map(|a| to.iter().map(move |b| (*a, *b)));
+    pairs.filter_map(|(a, b)| test(rules, a, b)).collect()
 }

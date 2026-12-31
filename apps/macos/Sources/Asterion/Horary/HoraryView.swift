@@ -8,7 +8,7 @@ struct HoraryView: View {
     var body: some View {
         Group {
             if let tab = model.active, tab.selected.kind.isSky, case .ready(let chart, let events) = tab.state {
-                let clock = EventClock(model.engine, tab, chart)
+                let clock = EventClock(model.engine, tab.selected, chart)
                 TabView {
                     PassageView(engine: model.engine, chart: chart, clock: clock)
                         .tabItem { Text("Аспекты и рецепции") }

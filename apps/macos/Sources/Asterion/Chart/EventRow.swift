@@ -10,11 +10,11 @@ struct EventClock {
     let offset: Int32
 
     @MainActor
-    init(_ engine: Engine, _ tab: OpenChart, _ chart: Chart) {
+    init(_ engine: Engine, _ member: SetMember, _ chart: Chart) {
         self.engine = engine
         self.chart = chart
-        zone = tab.draft?.time.zone
-        offset = tab.draft?.time.offsetSeconds ?? 0
+        zone = member.draft?.time.zone
+        offset = member.draft?.time.offsetSeconds ?? 0
     }
 
     func text(_ event: SignEvent) -> String {

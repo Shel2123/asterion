@@ -46,6 +46,8 @@ struct MainView: View {
             case .review(let id): ReviewView(model: model, first: id)
             case .aspects(let list): InfoSheet(title: "Список аспектов") { AspectsTable(aspects: list) }
             case .importNotes(let notes): InfoSheet(title: "Открыто из файла Sotis") { ImportNotes(notes: notes) }
+            case .profileCharts(let request): ProfileCharts(model: model, request: request)
+            case .takenProfiles(let taken): InfoSheet(title: "Профили Sotis") { TakenProfiles(taken: taken) }
             case .details(let tab): InfoSheet(title: "Данные и расчёт") { DetailsForm(tab: tab) }
             }
         }
@@ -57,6 +59,19 @@ struct MainView: View {
         } message: { old in
             Text("Файл «\(old.file.lastPathComponent)» создан прежней версией Asterion. После сохранения она его больше не откроет.")
         }
+        .confirmationDialog(
+            "От этой карты зависят другие", isPresented: $model.removal.isPresent, presenting: model.removal
+        ) { removal in
+            Button("Убрать вместе с ними", role: .destructive) {
+                model.finishRemoval(removal, keepingDependents: false)
+            }
+            if removal.canStay {
+                Button("Оставить их самостоятельными") { model.finishRemoval(removal, keepingDependents: true) }
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: { removal in
+            Text(model.names(removal))
+        }
         .messages(of: model, in: .main) { model.sheet = .review(nil) }
     }
 
@@ -64,6 +79,7 @@ struct MainView: View {
         ToolbarItemGroup(placement: .navigation) {
             Button("База данных", systemImage: "tablecells") { openWindow(id: "database") }
                 .help("База данных, ⌘B")
+            ProfileButton(model: model)
         }
         ToolbarItemGroup {
             TimeShiftControl(model: model).disabled(model.active?.hasClock != true)

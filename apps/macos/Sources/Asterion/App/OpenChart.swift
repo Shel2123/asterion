@@ -17,28 +17,39 @@ final class OpenChart: Identifiable {
     var selectedID: UInt32
     var pair: Pair
     var pairAspects: [Aspect] = []
+    /// How the screen is laid out.
+    var profile: OpenProfile
+    /// Places in the slots of the profile for every panel on the screen.
+    var panelSlots: [UInt32: [UInt32]] = [:]
     /// Where the set was saved or opened from.
     var file: URL?
     /// The set differs from its file.
     var isSetChanged = false
     @ObservationIgnored private var lastID: UInt32
 
-    init(_ members: [SetMember]) {
+    init(_ members: [SetMember], profile: OpenProfile) {
         precondition(!members.isEmpty, "a tab shows at least one chart")
         self.members = members
+        self.profile = profile
         let first = members[0].id
         selectedID = first
         pair = Pair(first: first, second: first)
         lastID = members.map(\.id).max() ?? first
     }
 
-    convenience init(client: Client) {
-        self.init([SetMember(id: 1, client: client, draft: ClientDraft(client), isUnsaved: false)])
+    convenience init(client: Client, profile: OpenProfile) {
+        self.init([SetMember(id: 1, client: client, draft: ClientDraft(client), isUnsaved: false)], profile: profile)
     }
 
-    convenience init(draft: ClientDraft, client: Client? = nil) {
-        self.init([SetMember(id: 1, client: client, draft: draft, isUnsaved: true)])
+    convenience init(draft: ClientDraft, client: Client? = nil, profile: OpenProfile) {
+        self.init([SetMember(id: 1, client: client, draft: draft, isUnsaved: true)], profile: profile)
     }
+
+    /// The number the next chart will have.
+    var nextID: UInt32 { lastID + 1 }
+
+    /// Numbers of removed charts may still stand in the slots of a profile.
+    func neverGive(_ ids: [UInt32]) { lastID = max(lastID, ids.max() ?? 0) }
 
     func newID() -> UInt32 {
         lastID += 1

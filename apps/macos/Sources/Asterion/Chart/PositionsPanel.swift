@@ -6,8 +6,20 @@ struct PositionsPanel: View {
     let chart: Chart
 
     var body: some View {
-        Panel(title: "Координаты") {
-            HStack(alignment: .top, spacing: 14) {
+        Panel(title: "Координаты") { PositionColumns(chart: chart, isTall: false) }
+    }
+}
+
+/// Bodies and cusps side by side, or one under the other in a tall panel.
+struct PositionColumns: View {
+    let chart: Chart
+    let isTall: Bool
+
+    var body: some View {
+        let layout = isTall
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        layout {
                 Grid(alignment: .trailing, horizontalSpacing: 5, verticalSpacing: 2) {
                     ForEach(chart.positions, id: \.body) { position in
                         GridRow {
@@ -23,9 +35,8 @@ struct PositionsPanel: View {
                     }
                 }
                 if chart.houses.exist { Divider(); cusps }
-            }
-            .textSelection(.enabled)
         }
+        .textSelection(.enabled)
     }
 
     private var cusps: some View {

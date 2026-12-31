@@ -36,6 +36,7 @@ fn spec(id: u32, kind: ChartKind, bases: &[u32], event: ChartInput) -> ChartSpec
         id,
         kind,
         bases: bases.to_vec(),
+        source: None,
         converse: false,
         event,
         settings: Settings {
@@ -119,21 +120,7 @@ fn the_order_of_rings_changes_nothing() {
 }
 
 #[test]
-fn bad_links_are_refused() {
-    let transit = |id, base| spec(id, ChartKind::Transit, &[base], input(EVENT, MOSCOW));
-    let cycle = [natal(1), transit(2, 3), transit(3, 2), transit(4, 3)];
-    assert_eq!(
-        check_links(&cycle),
-        Err(LinkError::Cycle { ids: vec![2, 3, 4] })
-    );
-    assert_eq!(
-        check_links(&[transit(2, 2)]),
-        Err(LinkError::Cycle { ids: vec![2] })
-    );
-    assert_eq!(
-        check_links(&[transit(2, 9)]),
-        Err(LinkError::Missing { id: 2, base: 9 })
-    );
+fn a_list_that_makes_no_sense_is_refused() {
     assert_eq!(
         check_links(&[natal(1), natal(1)]),
         Err(LinkError::Repeated { id: 1 })
@@ -143,6 +130,87 @@ fn bad_links_are_refused() {
         check_links(&[natal(1), alone]),
         Err(LinkError::BaseCount { id: 2 })
     );
+}
+
+fn transit(id: u32, base: u32) -> ChartSpec {
+    spec(id, ChartKind::Transit, &[base], input(EVENT, MOSCOW))
+}
+
+fn from_source(id: u32, source: u32) -> ChartSpec {
+    ChartSpec {
+        source: Some(source),
+        ..natal(id)
+    }
+}
+
+/// The problems of the charts that have one, by number.
+fn problems(specs: &[ChartSpec]) -> Vec<(u32, ChartProblem)> {
+    let outcomes = calculate_set(&ephemeris(), specs).unwrap();
+    let pairs = specs.iter().zip(outcomes);
+    pairs
+        .filter_map(|(s, o)| match o {
+            ChartOutcome::Ready { .. } => None,
+            ChartOutcome::Failed { problem } => Some((s.id, problem)),
+        })
+        .collect()
+}
+
+#[test]
+fn a_broken_link_stops_only_what_needs_it() {
+    let circle = |ids: &[u32]| ChartProblem::Cycle { ids: ids.to_vec() };
+    assert_eq!(
+        problems(&[
+            natal(1),
+            transit(2, 3),
+            transit(3, 2),
+            transit(4, 3),
+            solar(5, 1)
+        ]),
+        [
+            (2, circle(&[2, 3])),
+            (3, circle(&[2, 3])),
+            (4, ChartProblem::Base { id: 3 }),
+        ]
+    );
+    let three = [
+        from_source(1, 3),
+        from_source(2, 1),
+        from_source(3, 2),
+        natal(4),
+    ];
+    let all = circle(&[1, 2, 3]);
+    assert_eq!(
+        problems(&three),
+        [(1, all.clone()), (2, all.clone()), (3, all)]
+    );
+    // A base and a source make a circle together too.
+    let mut mixed = [from_source(1, 2), transit(2, 1), natal(3)];
+    assert_eq!(problems(&mixed).len(), 2);
+    mixed[0].source = Some(1);
+    assert_eq!(
+        problems(&mixed),
+        [(1, circle(&[1])), (2, ChartProblem::Base { id: 1 })]
+    );
+    assert_eq!(
+        problems(&[
+            natal(1),
+            transit(2, 9),
+            from_source(3, 2),
+            from_source(4, 8)
+        ]),
+        [
+            (2, ChartProblem::Missing { id: 9 }),
+            (3, ChartProblem::Base { id: 2 }),
+            (4, ChartProblem::Missing { id: 8 }),
+        ]
+    );
+}
+
+#[test]
+fn a_source_counts_as_a_link() {
+    let set = [natal(1), from_source(2, 1), transit(3, 2), natal(4)];
+    assert_eq!(astro_core::dependents(&set, 1), [2, 3]);
+    assert_eq!(astro_core::possible_bases(&set, 1), [4]);
 }
 
 #[test]
@@ -606,4 +674,57 @@ fn moments_match_the_saved_ones_of_sotis() {
         println!("{n}: {kind:?}, {error:.4} s");
         assert!(error.abs() <= limit);
     }
+}
+
+// Elements and crosses
+
+#[test]
+fn planets_are_counted_by_signs() {
+    let mut chart = charts(&[natal(1)]).remove(0);
+    // Four in Aries, one of them past the seventh; the rest one by one.
+    let degrees = [
+        0.0, 29.99, 5.0, 60.0, 120.0, 150.0, 359.9, 10.0, 200.0, 95.0,
+    ];
+    for (position, longitude) in chart.positions.iter_mut().zip(degrees) {
+        position.longitude = longitude;
+    }
+    chart.houses.ascendant = 125.0;
+    chart.houses.midheaven = 30.0;
+    let found = astro_core::crosses(&chart, false);
+    let all: Vec<_> = found.signs.iter().map(|s| s.all).collect();
+    assert_eq!(all, [4, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 1]);
+    let aries = found.signs[0];
+    assert_eq!((aries.classical, aries.lights), (3, 2));
+    // Fire has five, the cardinal cross six.
+    assert_eq!(found.leading, [0]);
+    let angles = astro_core::crosses(&chart, true);
+    assert_eq!((angles.signs[4].all, angles.signs[1].all), (2, 1));
+}
+
+#[test]
+fn cusps_of_one_chart_see_the_other() {
+    let chart = charts(&[natal(1)]).remove(0);
+    let side = Side {
+        kind: ChartKind::Natal,
+        cross_orbs: ChartKind::Natal.cross_orbs(),
+        chart,
+    };
+    let found = astro_core::cusp_aspects_between(&side, &side);
+    // Every cusp stands on itself in the copy.
+    for n in 1..=12 {
+        let own = found
+            .iter()
+            .find(|a| a.first == PairMember::Cusp(n) && a.second == PairMember::Cusp(n));
+        assert_eq!(own.map(|a| (a.angle, a.orb)), Some((0.0, 0.0)));
+    }
+    // The orb of a pair does not depend on which side the cusp is.
+    let straight = astro_core::aspects_between(&side, &side);
+    let to_cusp = straight
+        .iter()
+        .find(|a| matches!(a.second, PairMember::Cusp(_)))
+        .unwrap();
+    let back = found
+        .iter()
+        .find(|a| (a.first, a.second) == (to_cusp.second, to_cusp.first));
+    assert_eq!(back.map(|a| a.angle), Some(to_cusp.angle));
 }

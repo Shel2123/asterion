@@ -30,7 +30,8 @@ func message(for error: any Error) -> String {
         "У карты «\(chart)» неверный или лишний параметр «\(parameter)». Набор не принят, файл не изменён."
     case .NotSmh: "Это не файл карт Sotis, или он повреждён. Ничего не открыто."
     case .NoCharts: "В файле нет ни одной карты, которую можно открыть."
-    case .Cycle: "Карты ссылаются друг на друга по кругу."
+    case .BadProfile: "Это не профиль экрана, или файл повреждён."
+    case .NoProfiles: "В этой папке нет профилей Sotis. Выберите папку программы Sotis или папку scr в ней."
     case .BadLinks(let detail): "Связи между картами нарушены. \(detail)"
     case .Storage(let detail): "Ошибка базы данных. \(detail)"
     }

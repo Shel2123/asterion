@@ -9,6 +9,8 @@ struct OpenChartList: Codable {
         var draft: ClientDraft?
         /// Only for tabs with several charts.
         var set: OpenSet?
+        /// Nil for the usual profile, and in lists of older versions.
+        var profile: OpenProfile.Saved?
     }
 
     /// What a tab knows about its set besides the set itself.

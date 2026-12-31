@@ -46,6 +46,7 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .importExport) {
             Button("Импорт базы Sotis…", action: importSotis)
                 .keyboardShortcut("i")
+            Button("Взять профили экрана из Sotis…") { model.takeProfiles() }
             Button("Экспорт в .sdb…") { model.sheet = .export }
             Button("Проверка времени…") { model.sheet = .review(nil) }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
@@ -71,6 +72,12 @@ struct AppCommands: Commands {
         }
         CommandGroup(before: .toolbar) {
             Toggle("Равные дома на круге", isOn: $equalHouses)
+            Menu("Профиль экрана") {
+                ForEach(model.profiles, id: \.saved) { item in
+                    Button(item.profile.name) { model.active.map { model.choose(item, in: $0) } }
+                }
+            }
+            .disabled(model.active == nil)
             Divider()
         }
         CommandMenu("Инструменты") {

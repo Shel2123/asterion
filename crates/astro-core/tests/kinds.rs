@@ -59,6 +59,7 @@ fn spec(id: u32, kind: ChartKind, event: ChartInput) -> ChartSpec {
         } else {
             vec![1]
         },
+        source: None,
         converse: false,
         event,
         settings: Settings::default(),

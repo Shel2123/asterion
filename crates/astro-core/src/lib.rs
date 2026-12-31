@@ -4,6 +4,7 @@ mod angle;
 mod aspects;
 mod chartset;
 mod criteria;
+mod crosses;
 mod dignity;
 mod directions;
 mod eclipses;
@@ -24,9 +25,10 @@ pub use angle::{norm360, separation};
 pub use aspects::{Aspect, Motion, PairMember, pair_orbs, test_aspect};
 pub use chartset::{
     ChartId, ChartOutcome, ChartProblem, ChartSpec, LinkError, SetError, Side, aspects_between,
-    calculate_set, check_links, dependents, possible_bases, returns_of,
+    calculate_set, check_links, cusp_aspects_between, dependents, possible_bases, returns_of,
 };
 pub use criteria::Condition;
+pub use crosses::{Crosses, SignCount, crosses};
 pub use dignity::{Dignities, Dignity, dignities};
 pub use directions::DirectionWay;
 pub use eclipses::{Eclipse, EclipseKind, eclipses};
