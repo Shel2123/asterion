@@ -854,3 +854,29 @@ fn the_white_moon_is_shown_only_when_asked_for() {
     assert!(!new.is_empty());
     assert_eq!(old.len(), usual.aspects.len());
 }
+
+#[test]
+fn a_turn_is_named_after_the_motion_that_follows_it() {
+    let ephemeris = ephemeris();
+    let settings = Settings {
+        topocentric: false,
+        true_positions: false,
+        ..Settings::default()
+    };
+    // Jupiter turns retrograde on 13.12.2026. The search ends at another fraction of a second for
+    // each chart, and there the calculated speed may have either sign.
+    for second in 0..20 {
+        let input = ChartInput {
+            jd_ut: 2_461_406.165_706 + f64::from(second) / 86400.0,
+            latitude: 45.6,
+            longitude: 63.3,
+        };
+        let events = sign_events(&ephemeris, input, &settings).unwrap();
+        let turns: Vec<_> = events
+            .iter()
+            .filter(|e| e.body == Body::Jupiter && e.distance.is_none())
+            .map(|e| e.kind)
+            .collect();
+        assert_eq!(turns.first(), Some(&EventKind::TurnsRetrograde), "{second}");
+    }
+}

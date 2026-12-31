@@ -183,8 +183,10 @@ pub fn sign_events(
         }
         let (from, to) = (stay.enters.unwrap_or(now), stay.leaves.unwrap_or(now));
         let retrograde = |jd| Ok(session.longitude(stay.body, jd)?.1 < 0.0);
+        // Each turn reverses the motion. The speed close to a turn is smaller than the error of its
+        // calculation, so its sign there says nothing.
+        let mut before = retrograde(from)?;
         for jd_ut in real_turns(&changes(from, to, step(stay.body), retrograde)?) {
-            let before = retrograde(jd_ut - 2.0 * PRECISION_DAYS)?;
             let (longitude, speed) = session.longitude(stay.body, jd_ut)?;
             events.push(SignEvent {
                 jd_ut,
@@ -199,6 +201,7 @@ pub fn sign_events(
                 longitude,
                 distance: None,
             });
+            before = !before;
         }
     }
 
